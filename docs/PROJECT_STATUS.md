@@ -1,5 +1,18 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-10-20：Work Target 日常流程暫停（本地 8086）
+
+- 預設隱藏側欄 Target 入口、Daily Work Log 工作列 Target 欄位、手機卡片 Target 與關聯目標導航。直接開啟 Target Form 顯示停用提示，原有權限及 API 規則保留；不是撤銷資料存取權限。
+- 可逆設定 `rpm_worklog_targets_enabled=1` 重新啟用；clear-cache 並重新載入 Desk。未刪除 schema、Workspace 設定或歷史資料，無 migration。
+- 本地僅同步三個既有 Client Script、boot hook/module，clear-cache/restart backend。未執行 init/setup/migrate，未更新 Hyper-V/GCP，未 commit/push。
+- 備份：本地 backend 的 `sites/frontend/private/backups/target-suspend-20261020/`。Work Target、Daily Work Log、Work Log Line、DocType、DocField、DocPerm 六表前後指紋相同。
+- 驗證：`test_target_workflow.py`（預設關閉、重新啟用、快取不污染）、`test_target_workflow.cjs`（隱藏不清除值、不查 Target、可逆）、隔離站 `test_target_lifecycle.py` 全部 PASS。瀏覽器確認側欄及工作列不再呈現 Target。
+- 2026-10-22 結案準備：三項人工驗收已通過（日常入口消失、新增／編輯／保存無 Target 干擾、直接開啟歷史 Target 顯示可關閉的 dormant 說明）。使用者另確認歷史鎖定狀態與關聯仍存在；既有 Target 名稱仍可依原權限編輯，dormant 不代表全面唯讀。
+- Export/Import 保留 Target 欄位與舊值：2026-10-21 隔離站原生 Work Log CSV 匯出及逐筆匯入更新保留 work_target；匯入省略該欄也未清空原關聯，baseline 與 dormant 一致。測試使用原生 Importer 解析與 process_doc 保存，transaction rollback；未涵蓋背景匯入工作排程與狀態紀錄。
+- 既有限制：Target 本體匯出，Administrator 僅有表頭、擁有人被拒絕；baseline／dormant 相同，Target 本體完整 round-trip 未通過。2026-10-22 使用者於 Target 列表實測匯出 403，未為驗收放寬權限。T181001 的工作紀錄分析 XLSX 已人工確認含 work_target 與各 Entry 值；這是不同匯出路徑，不等同 Target 本體 round-trip。
+- 隔離自動測試：dormant boot/UI、導航、Target 權限、lifecycle、彙整及分頁通過；測試使用 HEAD review.py 排除 Review editability，rollback 後三張業務表指紋一致、欄位名稱／型別／options 不變。本機證據：`.local/commit-a-validation-20261021/REPORT.md`、CSV、測試腳本與輸出（ignored，本機保留，非 repo 發布附件）。
+- Commit A 待精確 staging／commit；本次只更新文件，未部署。只納入 dormant 與對應測試／文件，不混入 Calendar、Review editability 或其他 UI。分析匯出增加工作目標名稱屬另案，尚未實作，既有 Analysis contract 不變。
+
 ## 2026-10-13：工時分布候選已發布，待 VM 盤點與當次備份
 
 - 分支 `codex/employee-work-time-distribution`；固定應用候選 `645d81250796a995fc54019d76bf4986f0b9cb5e`，image `rpm-worklog-vm:645d81250796`。包含工時分布、已驗收互動及 Target 名稱顯示；文件提交不改候選。

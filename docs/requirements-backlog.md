@@ -6,6 +6,11 @@
 
 ## 現行需求索引
 
+- 2026-10-20 決策：暫停 Work Target 一般工作紀錄流程。隱藏側欄、工作列／手機卡片欄位及導航，保留 schema、歷史資料、原關聯、匯入匯出與分析欄位；不 migration。直接網址及 API 維持原授權，Target Form 提示已暫停日常使用。
+- 重新啟用：設定 site config `rpm_worklog_targets_enabled` 為 `1`，clear-cache 並重新載入 Desk；無需資料遷移。未設定或 `0` 為停用。
+- 2026-10-22 Commit A 人工驗收三項通過，待精確 staging／commit。Export/Import 保留 Target 欄位與舊值：Work Log 原生 CSV 更新及省略 work_target 更新保留關聯；分析 XLSX 含既有參照。Target 本體原生匯出仍有既有權限限制（使用者實測 403），完整 round-trip 未通過，不放寬權限；詳見 PROJECT_STATUS。新增匯出名稱欄不屬 Commit A。
+- Analysis impact：用途為 UI exposure 調整；Dataset／grain／授權／JOIN／加總規則均不變；CSV、XLSX、Report、Dashboard 保留原 contract。驗證六表資料／schema 指紋不變、UI 不清除參照及 lifecycle regression；不是移除 Target 分析資料。既有 native export 問題不屬本次修正。
+
 - NAV-01 關聯目標新分頁保留個人側欄：2026-10-08 本地已實作，使用者回報驗收大體符合需求；尚未發布／更新 VM。
 - 待辦（尚未實作）：[CAL-01 我的工作紀錄月曆 — PoC](#cal-01我的工作紀錄月曆--poc2026-10-05確認)，排在 Work Target lifecycle 完成後，不插入目前批次。
 - 已實作：UI-01 物料操作前移、UI-02 頁首送審、WF-02 批次送審、CH-01 可設定報表/圖表；下方未勾選為提出需求時的歷史狀態。驗收/部署界線以 PROJECT_STATUS 及其證據連結為準。

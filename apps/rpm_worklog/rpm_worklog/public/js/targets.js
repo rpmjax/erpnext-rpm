@@ -5,7 +5,12 @@ frappe.ui.form.on('RPM Daily Work Log', {
         }));
     },
     refresh(frm) {
-        frm.set_df_property('lines', 'description', '跨日目標為選填，請逐列選取；未關聯的工作列不會計入目標彙整，相同工作內容也不會自動關聯。');
+        const enabled = frappe.boot.rpm_worklog_targets_enabled === true;
+        frm.fields_dict.lines.grid.update_docfield_property('work_target', 'hidden', enabled ? 0 : 1);
+        frm.fields_dict.lines.grid.update_docfield_property('work_target', 'in_list_view', enabled ? 1 : 0);
+        frm.fields_dict.lines.grid.reset_grid();
+        frm.set_df_property('target_navigation', 'hidden', enabled ? 0 : 1);
+        frm.set_df_property('lines', 'description', enabled ? '跨日目標為選填，請逐列選取；未關聯的工作列不會計入目標彙整，相同工作內容也不會自動關聯。' : '');
         rpm_target_navigation(frm);
     }
 });
@@ -18,6 +23,10 @@ async function rpm_target_navigation(frm) {
     const field = frm.fields_dict.target_navigation;
     if (!field) return;
     const request = frm._target_nav_request = (frm._target_nav_request || 0) + 1;
+    if (frappe.boot.rpm_worklog_targets_enabled !== true) {
+        field.$wrapper.empty();
+        return;
+    }
     const docname = frm.doc.name;
     const current = () => request === frm._target_nav_request && docname === frm.doc.name;
     const names = [...new Set((frm.doc.lines || []).map(row => row.work_target).filter(Boolean))];

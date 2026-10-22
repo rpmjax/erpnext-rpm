@@ -50,7 +50,9 @@ function rpm_render_mobile_cards(frm) {
     $('<p class="text-muted">').text('每張卡片是一筆工作；點「編輯工作」開啟垂直欄位。').appendTo(area);
     for (const row of frm.doc.lines || []) {
         const card=$('<section class="rpm-mobile-work-card">').appendTo(area);
-        const pairs=[['作業類型',row.activity_type],['工作內容／物料',row.work_item],['跨日目標',row.work_target],['完成數量',row.quantity],['結果',__(row.result || '')],['工時',row.hours],['備註',row.note]];
+        const pairs=[['作業類型',row.activity_type],['工作內容／物料',row.work_item],
+            ...(frappe.boot.rpm_worklog_targets_enabled === true ? [['跨日目標',row.work_target]] : []),
+            ['完成數量',row.quantity],['結果',__(row.result || '')],['工時',row.hours],['備註',row.note]];
         card.html(`<strong>第 ${esc(row.idx)} 筆工作</strong><dl>${pairs.map(([k,v])=>`<div class="rpm-card-field ${['工作內容／物料','備註'].includes(k) ? 'rpm-card-wide' : ''}"><dt>${esc(k)}</dt><dd>${esc(v === undefined || v === null || v === '' ? '—' : v)}</dd></div>`).join('')}</dl>`);
         $('<button type="button" class="btn btn-default">').text(locked?'查看明細':'編輯工作').appendTo(card).on('click',()=> {
             frm.rpm_material_row=row.name;

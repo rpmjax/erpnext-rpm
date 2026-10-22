@@ -1,5 +1,8 @@
 frappe.ui.form.on('RPM Work Target', {
     refresh(frm) {
+        if (frappe.boot.rpm_worklog_targets_enabled !== true) {
+            frm.set_intro('跨日工作目標已暫停作為日常工作紀錄流程。歷史資料與關聯仍保留；請由「我的工作紀錄」填寫工作。', 'yellow');
+        }
         const states = [
             {value:'Open',label:'追蹤中'},
             {value:'Completed',label:'已完成'},
