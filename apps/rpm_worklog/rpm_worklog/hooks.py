@@ -17,6 +17,10 @@ doc_events = {
         "before_save": "rpm_worklog.review.protect_event",
         "on_trash": "rpm_worklog.review.protect_event",
     },
+    "RPM Work Log Line": {
+        "before_validate": "rpm_worklog.review.protect_line",
+        "on_trash": "rpm_worklog.review.protect_line",
+    },
 }
 
 doc_events['RPM Work Log Report'] = {'validate': 'rpm_worklog.reports.validate_config'}

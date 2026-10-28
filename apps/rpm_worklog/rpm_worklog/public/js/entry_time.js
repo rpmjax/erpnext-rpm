@@ -14,7 +14,7 @@ function rpm_entry_duration(row) {
     return flt((end - start) / 3600, precision('hours', row));
 }
 function rpm_preview_entry_time(frm, cdt, cdn) {
-    if (['Pending Review', 'Approved'].includes(frm.doc.review_state)) return;
+    if ((frm.doc.review_state === 'Approved')) return;
     const row = locals[cdt][cdn], hours = rpm_entry_duration(row);
     if (hours !== null && Number.isFinite(hours) && hours > 0 && Number(row.hours) !== hours) {
         return frappe.model.set_value(cdt, cdn, 'hours', hours);

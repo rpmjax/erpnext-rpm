@@ -19,7 +19,7 @@ try:
     doc.reload()
     transition(name,'submit',version(name))
     assert frappe.db.get_value(doc.doctype,name,'review_state')=='Pending Review'
-    doc.reload();doc.title='Forged locked edit';denied(lambda:doc.save())
+    doc.reload();doc.title='Editable pending';doc.save();assert doc.review_state=='Pending Review'
     frappe.set_user(users[1]);denied(lambda:transition(name,'approve',version(name)))
     denied(lambda:history(name))
     frappe.set_user(manager)
@@ -42,7 +42,7 @@ try:
     event=frappe.get_doc('RPM Work Log Review Event',frappe.db.get_value('RPM Work Log Review Event',{'work_log':name},'name'))
     event.reason='tamper';denied(lambda:event.save())
     denied(lambda:frappe.delete_doc(doc.doctype,name))
-    print('REVIEW_FLOW_PASS draft edit / submit / lock / return / same-ID correction / approve / audit')
+    print('REVIEW_FLOW_PASS draft edit / submit / pending edit / return / same-ID correction / approve / audit')
     print('REVIEW_SECURITY_PASS forged status / wrong user / stale version / double approval / immutable history')
 finally:
     frappe.db.rollback();frappe.set_user('Administrator')

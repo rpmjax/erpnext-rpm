@@ -15,7 +15,7 @@ frappe.ui.form.on('RPM Daily Work Log', {
             const input = this, text = input.value;
             const name = $(input).closest('.grid-row').attr('data-name');
             const row = (frm.doc.lines || []).find(r => r.name === name);
-            if (!row || !text || ['Pending Review','Approved'].includes(frm.doc.review_state)) return;
+            if (!row || !text || (frm.doc.review_state === 'Approved')) return;
             const request = sequence;
             timer = setTimeout(async () => {
                 try {
@@ -63,7 +63,7 @@ function rpm_material_toolbar(frm) {
     $('<p>').text('「工作內容／物料」可自由填寫，例如跨部門協助；輸入 sho 可搜尋物料，點選候選才建立關聯。修改文字會解除原物料關聯。').appendTo(area);
     const rows = frm.doc.lines || [];
     if (!rows.length) { $('<p>').text('請先按「添加行」建立工作列。').appendTo(area); return; }
-    const locked = ['Pending Review','Approved'].includes(frm.doc.review_state);
+    const locked = (frm.doc.review_state === 'Approved');
     if (locked) { $('<p>').text('目前紀錄已鎖定，不能變更物料關聯。').appendTo(area); return; }
     const label = $('<label>').text('操作工作列：').appendTo(area);
     const select = $('<select class="form-control" style="display:inline-block;width:auto;max-width:100%;margin:0 8px">').appendTo(label);
@@ -87,7 +87,7 @@ frappe.ui.form.on('RPM Work Log Line', {
     lines_remove(frm) { rpm_material_toolbar(frm); },
     item_code(frm, cdt, cdn) { frappe.model.set_value(cdt, cdn, 'item_name_snapshot', ''); rpm_material_toolbar(frm); },
     search_item(frm, cdt, cdn) {
-        if (['Pending Review','Approved'].includes(frm.doc.review_state)) return;
+        if ((frm.doc.review_state === 'Approved')) return;
         const row = locals[cdt][cdn];
         const dialog = new frappe.ui.Dialog({title:`搜尋物料 — 第 ${row.idx} 列`,fields:[
             {fieldname:'keyword',label:__('Item code or name'),fieldtype:'Data'},
@@ -116,13 +116,13 @@ frappe.ui.form.on('RPM Work Log Line', {
         dialog.show(); search();
     },
     clear_item(frm,cdt,cdn) {
-        if (['Pending Review','Approved'].includes(frm.doc.review_state)) return;
+        if ((frm.doc.review_state === 'Approved')) return;
         frappe.model.set_value(cdt,cdn,{item_code:'',item_name_snapshot:'',item_stock_uom:'',item_conversion_factor:0});
         frappe.show_alert({message:__('Item link removed; work content and unit retained'),indicator:'blue'});
     }
 });
 async function rpm_choose_item(frm,row,item) {
-    const valid = () => (frm.doc.lines || []).includes(row) && !['Pending Review','Approved'].includes(frm.doc.review_state);
+    const valid = () => (frm.doc.lines || []).includes(row) && !(frm.doc.review_state === 'Approved');
     if (!valid()) return;
     const text = `${item.name} | ${item.item_name}`.slice(0,140);
     const original = row.work_item || '';

@@ -13,6 +13,33 @@ def lock(name):
         frappe.throw(_('Work log not found'))
     return rows[0]
 
+def require_unapproved(parent):
+    """Caller must hold the parent row lock until the write transaction ends."""
+    if (parent.review_state or 'Draft') == 'Approved':
+        frappe.throw(_('This work log is locked'))
+
+def protect_line(doc, method=None, *, check_incoming=True):
+    """Guard direct Document writes; parent saves already validate their parent.
+
+    Read persisted ownership even when a payload claims to be new or reparents
+    an existing line. Lock parents before the child, as normal parent saves do.
+    This deliberately does not recalculate non-Approved parent totals.
+    """
+    fields = ['parent', 'parenttype', 'parentfield']
+    old = frappe.db.get_value('RPM Work Log Line', doc.name, fields, as_dict=True) if doc.name else None
+    parents = set()
+    for relation in (old, doc if check_incoming else None):
+        if relation and relation.parenttype == DT and relation.parent:
+            parents.add(relation.parent)
+    for name in sorted(parents):
+        require_unapproved(lock(name))
+    if old:
+        current = frappe.db.sql('SELECT parent, parenttype, parentfield FROM `tabRPM Work Log Line` WHERE name=%s FOR UPDATE', (doc.name,), as_dict=True)
+        if not current or any(current[0].get(field) != old.get(field) for field in fields):
+            frappe.throw(_('Record changed; reload before continuing'), frappe.TimestampMismatchError)
+    if method != 'on_trash' and (doc.parenttype != DT or doc.parentfield != 'lines' or not doc.parent):
+        frappe.throw(_('Invalid work log line parent'))
+
 def validate(doc, method=None):
     if doc.is_new():
         if doc.review_state not in (None, '', 'Draft') or doc.return_reason:
@@ -22,10 +49,14 @@ def validate(doc, method=None):
         old = lock(doc.name)
         if get_datetime(old.modified) != get_datetime(doc._original_modified):
             frappe.throw(_('Record changed; reload before continuing'), frappe.TimestampMismatchError)
-        if (old.review_state or 'Draft') in ('Pending Review', 'Approved'):
-            frappe.throw(_('This work log is locked'))
+        require_unapproved(old)
         if (doc.review_state or 'Draft') != (old.review_state or 'Draft') or (doc.return_reason or '') != (old.return_reason or ''):
             frappe.throw(_('Use the review actions to change status'))
+    # Parent save writes children directly without their Document hooks. A
+    # forged child ID must not move an Approved line into an editable parent.
+    # The incoming parent is already checked above (or is not inserted yet).
+    for line in doc.lines or []:
+        protect_line(line, check_incoming=False)
     validate_data(doc)
 
 def prevent_delete(doc, method=None):

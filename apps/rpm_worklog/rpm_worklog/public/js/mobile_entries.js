@@ -43,7 +43,7 @@ frappe.ui.form.on('RPM Daily Work Log', {
 function rpm_render_mobile_cards(frm) {
     const area=frm.rpm_mobile_cards;
     if (!area) return;
-    const locked=['Pending Review','Approved'].includes(frm.doc.review_state) || !frm.perm?.[0]?.write;
+    const locked=(frm.doc.review_state === 'Approved') || !frm.perm?.[0]?.write;
     const esc=x=>frappe.utils.escape_html(String(x ?? ''));
     const grid=frm.fields_dict.lines.grid;
     area.empty();

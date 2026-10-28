@@ -1,5 +1,14 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-10-28：Commit B 本地人工驗收完成，待精確 staging
+
+- 已完成 [review 編輯規則 audit、測試及驗收清單](review-editability-20261020.md)。Pending Review 改為可編輯，Returned 保持原可編輯行為；普通 save 保留狀態，Approved 前後端仍凍結。
+- 2026-10-22 已套用 B-only 至 8086：實際安裝的 Line before_validate/on_trash、parent validation 通過 runtime smoke；完整 transition、三種可編輯狀態及 Approved parent/child save/insert/delete 防護通過，測試 rollback 後七組資料/schema/權限指紋一致。備份與證據在 `.local/commit-b-8086-20261022/`（ignored，本機保留）。
+- 2026-10-27～28 使用者完成操作驗收：跨瀏覽器同時保持員工/主管登入，主管核准後員工舊頁保存被拒絕；RWL-2026-00038 資料庫仍 Approved、5 列、4.66 小時，嘗試新增的第 6 列未保存。表單刷新後 desktop 唯讀；10-28 明確確認 mobile 唯讀與主管 viewer 無普通編輯/保存能力通過。
+- 通知 badge 有數字但面板空白、未保存列需表單刷新才移除，另列 UI 觀察，不混入 B。non-Approved direct child total_hours 重算、真正多連線競爭測試及完整 Analysis 匯出 reconciliation 未涵蓋，不宣稱完成。
+- 精確範圍與待授權操作見 [Commit B staging plan](commit-b-staging-plan-20261028.md)。目前未 stage/commit；Calendar、Material refinement 等修改保留但排除。
+- 僅本地 8086，無 migration／VM deploy／commit／push；歷史、業務資料及 schema 指紋不變。
+
 ## 2026-10-20：Work Target 日常流程暫停（本地 8086）
 
 - 預設隱藏側欄 Target 入口、Daily Work Log 工作列 Target 欄位、手機卡片 Target 與關聯目標導航。直接開啟 Target Form 顯示停用提示，原有權限及 API 規則保留；不是撤銷資料存取權限。

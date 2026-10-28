@@ -1,9 +1,10 @@
 frappe.ui.form.on('RPM Daily Work Log', {
     refresh(frm) {
         const state = frm.doc.review_state || 'Draft';
-        const locked = ['Pending Review', 'Approved'].includes(state);
+        const locked = state === 'Approved';
         ['title','work_date','lines'].forEach(field => frm.set_df_property(field, 'read_only', locked ? 1 : 0));
-        if (locked) frm.disable_save(); else frm.enable_save();
+        if (locked) frm.disable_save(); else if (frm.perm?.[0]?.write) frm.enable_save();
+        frm.set_intro(locked ? '已核准：此工作紀錄已完成確認，內容為唯讀。' : '');
         frm.page.clear_secondary_action();
         if (frm.is_new()) return;
         if (['Draft','Returned'].includes(state)) frm.page.set_secondary_action(__('Send for Review'), () => {
