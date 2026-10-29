@@ -1,5 +1,14 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-10-20：作業類型前往連結限制（本地；2026-10-29 驗收收斂）
+
+- identity.js 僅限制 Daily Work Log 中 activity_type Link 控制項的「前往」`.btn-open`；這是 UI affordance restriction，不是 backend permission/security control。無 backend／API／schema／migration／permission 變更；不禁止直接輸入 Activity Type URL。
+- 普通使用者實機 PASS：Activity Type grid／展開列編輯的 btn-open 隱藏；改選 → 保存 → reload → 恢復原值通過；Employee identity 姓名／工號正常。使用 monica@pask.com.tw（Employee／Manager Pilot，無 System Manager）操作本人 Draft RWL-2026-00035，第 1 列 Research → PoC Assembly → Research；業務資料指紋恢復一致，正常保存產生的 Version 歷程保留。
+- Selector scope：實際 DOM 中 Employee btn-open 不匹配 Activity Type selector，computed display 仍為 inline-flex；Employee 欄位依既有 identity 行為隱藏，可見非 Activity Type Link 入口互動未驗證。未發現已驗證範圍內 regression。
+- Administrator 實機 NOT TESTED；獨立 System Manager 實機 NOT TESTED。未使用帳號／角色變更補驗；privileged-role 程式分支明確不加入限制 class。上述 privileged-role 與可見非 Activity Type Link 互動缺口列為低風險 UI residual risk，依目前 acceptance 標準不阻擋 C。
+- 歷史記錄曾列「角色分支測試 PASS」，不代表此次 Administrator／System Manager browser acceptance PASS。本次驗收以以上實機證據、靜態分支與 DOM selector 證據為準。
+- 本地已同步 RPM Identity Display；原備份 sites/frontend/private/backups/activity-link-20261020/identity.js。2026-10-29 C acceptance 足夠，準備精確 staging，尚未 commit；未部署 VM。
+
 ## 2026-10-28：Commit B 本地人工驗收完成，待精確 staging
 
 - 已完成 [review 編輯規則 audit、測試及驗收清單](review-editability-20261020.md)。Pending Review 改為可編輯，Returned 保持原可編輯行為；普通 save 保留狀態，Approved 前後端仍凍結。

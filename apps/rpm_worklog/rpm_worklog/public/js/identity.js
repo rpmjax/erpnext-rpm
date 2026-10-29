@@ -1,7 +1,18 @@
 frappe.ui.form.on('RPM Daily Work Log', {
-    refresh(frm) { rpm_display_identity(frm); },
+    refresh(frm) { rpm_display_identity(frm); rpm_activity_link_navigation(frm); },
     employee(frm) { rpm_display_identity(frm); }
 });
+function rpm_activity_link_navigation(frm) {
+    const admin = frappe.session.user === 'Administrator' || (frappe.user_roles || []).includes('System Manager');
+    $(frm.wrapper).toggleClass('rpm-no-activity-open', !admin);
+    if (!document.getElementById('rpm-activity-open-style')) {
+        $('<style id="rpm-activity-open-style">').text(`
+            .rpm-no-activity-open [data-fieldname="activity_type"] .link-btn .btn-open {
+                display:none!important;
+            }
+        `).appendTo(document.head);
+    }
+}
 async function rpm_display_identity(frm) {
     const field = frm.fields_dict.employee_display;
     if (!field) return;
