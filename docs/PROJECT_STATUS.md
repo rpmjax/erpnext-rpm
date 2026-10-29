@@ -22,6 +22,13 @@
 - 隔離自動測試：dormant boot/UI、導航、Target 權限、lifecycle、彙整及分頁通過；測試使用 HEAD review.py 排除 Review editability，rollback 後三張業務表指紋一致、欄位名稱／型別／options 不變。本機證據：`.local/commit-a-validation-20261021/REPORT.md`、CSV、測試腳本與輸出（ignored，本機保留，非 repo 發布附件）。
 - Commit A 待精確 staging／commit；本次只更新文件，未部署。只納入 dormant 與對應測試／文件，不混入 Calendar、Review editability 或其他 UI。分析匯出增加工作目標名稱屬另案，尚未實作，既有 Analysis contract 不變。
 
+## 2026-10-15：工時分布 VM 更新與操作驗收確認（使用者回報）
+
+- 使用者針對本批 VM 交接程序回報：「vm運行端已更新，實際紀錄與查詢操作驗收確認」。記為 VM 更新完成及使用者已操作範圍驗收通過，不再列為等待執行更新。
+- 本批固定應用候選仍為 `645d81250796a995fc54019d76bf4986f0b9cb5e`；本次未提供 VM Git SHA、運行 image tag／ID 或服務檢查輸出，因此「使用者回報已部署」與「獨立核實運行版本」分開記錄。
+- 跨帳號圖示 stale 仍為已知問題，未因本次操作驗收而視為修復；Desk 提示、Calendar、核心升級未包含。
+- 後續收尾可補存 VM 實際版本證據；不需要僅為補紀錄重新執行更新。本次只記錄驗收，不變更程式或 VM。下方 2026-10-13 待更新狀態為歷史 checkpoint。
+
 ## 2026-10-13：工時分布候選已發布，待 VM 盤點與當次備份
 
 - 分支 `codex/employee-work-time-distribution`；固定應用候選 `645d81250796a995fc54019d76bf4986f0b9cb5e`，image `rpm-worklog-vm:645d81250796`。包含工時分布、已驗收互動及 Target 名稱顯示；文件提交不改候選。
