@@ -10,8 +10,9 @@ try:
  doc.reload();assert doc.lines[0].item_code=='RPM-POC-SHOCK'
  transition(doc.name,'submit',doc.modified)
  meta=frappe.get_meta('RPM Work Log Line')
- assert meta.get_field('work_item').hidden and not meta.get_field('work_item').reqd
- assert not meta.get_field('item_code').read_only
+ assert not meta.get_field('work_item').hidden and not meta.get_field('work_item').reqd
+ assert not meta.get_field('work_item').read_only and meta.get_field('work_item').in_list_view
+ assert meta.get_field('item_code').read_only and not meta.get_field('item_code').in_list_view
  fields=[f.fieldname for f in meta.fields]
  assert fields.index('item_code') < fields.index('work_item')
  print('INLINE_ITEM_SAVE_SUBMIT_PASS without Work Item, snapshot, metadata order')

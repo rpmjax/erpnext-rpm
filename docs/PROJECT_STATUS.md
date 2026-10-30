@@ -1,5 +1,14 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-10-30：Repository Stabilization（待本工作包提交）
+
+- 基線 HEAD：`18b7186d1f34302ca14ca24da1a8eb437c940ae2`；功能入口見 [FEATURE_MAP](FEATURE_MAP.md)。僅測試／文件對齊，不改 production implementation。
+- 更新 items／entry_time 測試：Pending／Returned 普通保存維持狀態，明確 resubmit／approve，Approved 拒絕修改且 reload 後原資料一致。inline item metadata 對齊現行 setup：work_item 可見可編輯、item_code 唯讀且不在 grid 顯示。
+- 本次實跑：三份修改測試於 8086 frontend 的 rollback transaction PASS；review/items/rules/entry_time runtime source 與 HEAD 一致。Work Log／Line／Review Event／Target／Notification Log／Version／Item 七表每次 rollback 後 SHA-256 指紋一致；未安裝、migrate 或部署。
+- Node regression：item_picker_actions、material_target、review_ui、review_components 四份 PASS。未重做 browser acceptance；原有 NOT TESTED／residual risk 不變。
+- 額外嘗試 test_review_poc.py：未通過；腳本選第一個 Manager Pilot，而非所選員工的實際 reports_to reviewer，return 被權限拒絕（fixture mismatch）。不記為 PASS，未修改該測試或角色。修改後的 items／entry_time 已以實際 reviewer 完成 return／resubmit／approve 路徑。
+- test_team_viewer_poc.py／test_worklog_rules_poc.py 本輪 NOT RUN、不重寫；依賴 legacy DB Server Script，不能當作現行 queries.py API 完整證據。Calendar dirty PoC 原內容保留，不納入本工作包。
+
 ## 2026-10-20：作業類型前往連結限制（本地；2026-10-29 驗收收斂）
 
 - identity.js 僅限制 Daily Work Log 中 activity_type Link 控制項的「前往」`.btn-open`；這是 UI affordance restriction，不是 backend permission/security control。無 backend／API／schema／migration／permission 變更；不禁止直接輸入 Activity Type URL。
@@ -7,16 +16,16 @@
 - Selector scope：實際 DOM 中 Employee btn-open 不匹配 Activity Type selector，computed display 仍為 inline-flex；Employee 欄位依既有 identity 行為隱藏，可見非 Activity Type Link 入口互動未驗證。未發現已驗證範圍內 regression。
 - Administrator 實機 NOT TESTED；獨立 System Manager 實機 NOT TESTED。未使用帳號／角色變更補驗；privileged-role 程式分支明確不加入限制 class。上述 privileged-role 與可見非 Activity Type Link 互動缺口列為低風險 UI residual risk，依目前 acceptance 標準不阻擋 C。
 - 歷史記錄曾列「角色分支測試 PASS」，不代表此次 Administrator／System Manager browser acceptance PASS。本次驗收以以上實機證據、靜態分支與 DOM selector 證據為準。
-- 本地已同步 RPM Identity Display；原備份 sites/frontend/private/backups/activity-link-20261020/identity.js。2026-10-29 C acceptance 足夠，準備精確 staging，尚未 commit；未部署 VM。
+- 本地已同步 RPM Identity Display；原備份 sites/frontend/private/backups/activity-link-20261020/identity.js。2026-10-29 C acceptance 足夠；已提交 Commit C `ee22718f4b8bbb7d786646c9918d25f34329d53e`，未部署 VM。
 
-## 2026-10-28：Commit B 本地人工驗收完成，待精確 staging
+## 2026-10-28：Commit B 本地人工驗收完成（已提交）
 
 - 已完成 [review 編輯規則 audit、測試及驗收清單](review-editability-20261020.md)。Pending Review 改為可編輯，Returned 保持原可編輯行為；普通 save 保留狀態，Approved 前後端仍凍結。
 - 2026-10-22 已套用 B-only 至 8086：實際安裝的 Line before_validate/on_trash、parent validation 通過 runtime smoke；完整 transition、三種可編輯狀態及 Approved parent/child save/insert/delete 防護通過，測試 rollback 後七組資料/schema/權限指紋一致。備份與證據在 `.local/commit-b-8086-20261022/`（ignored，本機保留）。
 - 2026-10-27～28 使用者完成操作驗收：跨瀏覽器同時保持員工/主管登入，主管核准後員工舊頁保存被拒絕；RWL-2026-00038 資料庫仍 Approved、5 列、4.66 小時，嘗試新增的第 6 列未保存。表單刷新後 desktop 唯讀；10-28 明確確認 mobile 唯讀與主管 viewer 無普通編輯/保存能力通過。
 - 通知 badge 有數字但面板空白、未保存列需表單刷新才移除，另列 UI 觀察，不混入 B。non-Approved direct child total_hours 重算、真正多連線競爭測試及完整 Analysis 匯出 reconciliation 未涵蓋，不宣稱完成。
-- 精確範圍與待授權操作見 [Commit B staging plan](commit-b-staging-plan-20261028.md)。目前未 stage/commit；Calendar、Material refinement 等修改保留但排除。
-- 僅本地 8086，無 migration／VM deploy／commit／push；歷史、業務資料及 schema 指紋不變。
+- 歷史精確範圍見 [Commit B staging plan](commit-b-staging-plan-20261028.md)。已提交 Commit B `502ebe2bc4b1c07ea317e99c1d65e431557be4c8`；該提交排除 Calendar、Material refinement 等功能。
+- 驗收僅本地 8086，無 migration／VM deploy；歷史、業務資料及 schema 指紋不變。Git 提交不代表 VM 已更新。
 
 ## 2026-10-20：物料操作簡化與列編輯排列（2026-10-30 acceptance 收斂）
 
@@ -31,22 +40,24 @@
 - 2026-10-30 acceptance 判定足夠：Draft browser PASS、desktop／393×852 responsive usability PASS、三項 Node regression PASS；Pending Review／Returned 可操作與 Approved 禁止操作為 harness PASS。Material 未修改 Review backend、permission 或 lifecycle，Commit B 的 lifecycle／Approved freeze integration 與人工驗收證據仍適用。
 - Pending Review browser NOT TESTED：正常 transition 僅 submit／approve／return，無 Pending → Draft 動作；不為此將既有 Draft 送審或產生無法恢復原狀的 Review Event。Returned browser NOT TESTED：不刻意建立 Returned 或其歷史。Approved browser NOT TESTED：現有測試帳號 monica 對 RWL-2026-00038 的 Form read permission 為 false，未放寬權限或修改 Approved 資料。
 - Narrow/mobile 完整 save cycle NOT TESTED；393×852 本輪證據限 responsive usability，資料操作與 save／reload／restore 已有 desktop browser PASS。上述 NOT TESTED 如實列為本輪核准接受的 residual risk，不視為 Material blocker，未宣稱各狀態 browser PASS。
-- 未發現已驗證範圍的實際 FAIL／regression；準備 pure Material staging，尚未 commit。單列／複選混淆仍為 out-of-scope；不納入 Calendar、Continuation 或其他功能。
+- 未發現已驗證範圍的實際 FAIL／regression；已提交 Material `18b7186d1f34302ca14ca24da1a8eb437c940ae2`。單列／複選混淆仍為 out-of-scope；不納入 Calendar、Continuation 或其他功能。
 
 ## 2026-10-20：Work Target 日常流程暫停（本地 8086）
 
 - 預設隱藏側欄 Target 入口、Daily Work Log 工作列 Target 欄位、手機卡片 Target 與關聯目標導航。直接開啟 Target Form 顯示停用提示，原有權限及 API 規則保留；不是撤銷資料存取權限。
 - 可逆設定 `rpm_worklog_targets_enabled=1` 重新啟用；clear-cache 並重新載入 Desk。未刪除 schema、Workspace 設定或歷史資料，無 migration。
-- 本地僅同步三個既有 Client Script、boot hook/module，clear-cache/restart backend。未執行 init/setup/migrate，未更新 Hyper-V/GCP，未 commit/push。
+- 本地僅同步三個既有 Client Script、boot hook/module，clear-cache/restart backend。當次套用未執行 init/setup/migrate，未更新 Hyper-V/GCP；後續已建立下述 Commit A。
 - 備份：本地 backend 的 `sites/frontend/private/backups/target-suspend-20261020/`。Work Target、Daily Work Log、Work Log Line、DocType、DocField、DocPerm 六表前後指紋相同。
 - 驗證：`test_target_workflow.py`（預設關閉、重新啟用、快取不污染）、`test_target_workflow.cjs`（隱藏不清除值、不查 Target、可逆）、隔離站 `test_target_lifecycle.py` 全部 PASS。瀏覽器確認側欄及工作列不再呈現 Target。
 - 2026-10-22 結案準備：三項人工驗收已通過（日常入口消失、新增／編輯／保存無 Target 干擾、直接開啟歷史 Target 顯示可關閉的 dormant 說明）。使用者另確認歷史鎖定狀態與關聯仍存在；既有 Target 名稱仍可依原權限編輯，dormant 不代表全面唯讀。
 - Export/Import 保留 Target 欄位與舊值：2026-10-21 隔離站原生 Work Log CSV 匯出及逐筆匯入更新保留 work_target；匯入省略該欄也未清空原關聯，baseline 與 dormant 一致。測試使用原生 Importer 解析與 process_doc 保存，transaction rollback；未涵蓋背景匯入工作排程與狀態紀錄。
 - 既有限制：Target 本體匯出，Administrator 僅有表頭、擁有人被拒絕；baseline／dormant 相同，Target 本體完整 round-trip 未通過。2026-10-22 使用者於 Target 列表實測匯出 403，未為驗收放寬權限。T181001 的工作紀錄分析 XLSX 已人工確認含 work_target 與各 Entry 值；這是不同匯出路徑，不等同 Target 本體 round-trip。
 - 隔離自動測試：dormant boot/UI、導航、Target 權限、lifecycle、彙整及分頁通過；測試使用 HEAD review.py 排除 Review editability，rollback 後三張業務表指紋一致、欄位名稱／型別／options 不變。本機證據：`.local/commit-a-validation-20261021/REPORT.md`、CSV、測試腳本與輸出（ignored，本機保留，非 repo 發布附件）。
-- Commit A 待精確 staging／commit；本次只更新文件，未部署。只納入 dormant 與對應測試／文件，不混入 Calendar、Review editability 或其他 UI。分析匯出增加工作目標名稱屬另案，尚未實作，既有 Analysis contract 不變。
+- Commit A 已提交 `778ebe49cbeaa5364abc79070bba2c037629f692`；只納入 dormant 與對應測試／文件，不混入 Calendar、Review editability 或其他 UI，未因此部署 VM。分析匯出增加工作目標名稱屬另案，尚未實作，既有 Analysis contract 不變。
 
 ## 2026-10-15：工時分布 VM 更新與操作驗收確認（使用者回報）
+
+- 本節已由 docs-only Commit D `68b412494d988f10658ee9d2b23977e881e04ee7` 保存；提交未新增部署或驗收證據。
 
 - 使用者針對本批 VM 交接程序回報：「vm運行端已更新，實際紀錄與查詢操作驗收確認」。記為 VM 更新完成及使用者已操作範圍驗收通過，不再列為等待執行更新。
 - 本批固定應用候選仍為 `645d81250796a995fc54019d76bf4986f0b9cb5e`；本次未提供 VM Git SHA、運行 image tag／ID 或服務檢查輸出，因此「使用者回報已部署」與「獨立核實運行版本」分開記錄。

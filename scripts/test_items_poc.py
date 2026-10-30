@@ -27,10 +27,24 @@ try:
     assert not doc.lines[0].item_code and doc.lines[0].work_item=='跨部門協助，未登記物料'
     doc.lines[0].item_code=code;doc.save()
     transition(doc.name,'submit',frappe.db.get_value(doc.doctype,doc.name,'modified'))
-    doc.reload();doc.lines[0].item_code='';denied(lambda:doc.save())
+    doc.reload();doc.lines[0].item_code='';doc.save();doc.reload()
+    assert doc.review_state=='Pending Review' and not doc.lines[0].item_code
+    manager_employee=frappe.db.get_value('Employee',employee,'reports_to')
+    manager=frappe.db.get_value('Employee',manager_employee,'user_id')
+    frappe.set_user(manager);transition(doc.name,'return',doc.modified,'Correct material')
+    frappe.set_user(user);doc.reload();doc.lines[0].item_code=code;doc.save();doc.reload()
+    assert doc.review_state=='Returned' and doc.lines[0].item_code==code
+    transition(doc.name,'submit',doc.modified);doc.reload()
+    assert doc.review_state=='Pending Review'
+    frappe.set_user(manager);transition(doc.name,'approve',doc.modified)
+    frappe.set_user(user);doc.reload()
+    assert doc.review_state=='Approved'
+    original=doc.as_dict()
+    doc.lines[0].item_code='';denied(doc.save)
+    doc.reload();assert doc.as_dict()==original
     frappe.set_user('Administrator');frappe.db.set_value('Item',code,'disabled',1)
     frappe.set_user(user);assert not search_items('RPM-ROLLBACK')
     frappe.set_user('Guest');denied(lambda:search_items(''))
-    print('ITEM_TEST_PASS optional link, safe search, preserve text, snapshot, units disabled, unlink, lock, disabled, Guest')
+    print('ITEM_TEST_PASS optional link, safe search, snapshot, unlink; Pending/Returned edit preserve state; resubmit; Approved freeze and stored data preserved; disabled, Guest')
 finally:
     frappe.db.rollback();frappe.set_user('Administrator')

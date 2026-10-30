@@ -48,13 +48,30 @@ try:
     too_long=make(start_time='00:00',end_time='20:00')
     too_long.append('lines',dict(work_item='extra',result='Completed',hours=5))
     denied(too_long.save)
-    # Submitting computed hours must preserve them and lock further time edits.
+    # Ordinary edits preserve Pending/Returned; only approval freezes time edits.
+    user=frappe.session.user
+    manager_employee=frappe.db.get_value('Employee',doc.employee,'reports_to')
+    manager=frappe.db.get_value('Employee',manager_employee,'user_id')
     doc.reload()
     review.transition(doc.name,'submit',str(doc.modified))
     doc.reload()
     doc.lines[0].start_time='08:00:00'
+    doc.save();doc.reload()
+    assert doc.review_state=='Pending Review' and doc.lines[0].hours==doc.total_hours==3
+    frappe.set_user(manager);review.transition(doc.name,'return',doc.modified,'Correct time')
+    frappe.set_user(user);doc.reload();doc.lines[0].end_time='10:00:00'
+    doc.save();doc.reload()
+    assert doc.review_state=='Returned' and doc.lines[0].hours==doc.total_hours==2
+    review.transition(doc.name,'submit',doc.modified);doc.reload()
+    assert doc.review_state=='Pending Review'
+    frappe.set_user(manager);review.transition(doc.name,'approve',doc.modified)
+    frappe.set_user(user);doc.reload()
+    assert doc.review_state=='Approved'
+    original=doc.as_dict()
+    doc.lines[0].end_time='12:00:00'
     denied(doc.save)
-    print('ENTRY_TIME_PASS: persisted calculation, manual fallback, midnight, invalid ranges, total cap, review lock')
+    doc.reload();assert doc.as_dict()==original
+    print('ENTRY_TIME_PASS: calculation, fallback, invalid ranges, total cap; Pending/Returned edit preserve state; resubmit; Approved freeze and stored data preserved')
 finally:
     frappe.db.rollback()
     frappe.set_user('Administrator')
