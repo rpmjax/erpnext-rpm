@@ -18,6 +18,21 @@
 - 精確範圍與待授權操作見 [Commit B staging plan](commit-b-staging-plan-20261028.md)。目前未 stage/commit；Calendar、Material refinement 等修改保留但排除。
 - 僅本地 8086，無 migration／VM deploy／commit／push；歷史、業務資料及 schema 指紋不變。
 
+## 2026-10-20：物料操作簡化與列編輯排列（2026-10-30 acceptance 收斂）
+
+- Candidate item_picker.js：選取候選直接替換，不彈確認；「清空內容與物料關聯」清除 work_item、item_code、item_name_snapshot、item_stock_uom、item_conversion_factor。直接修改內容只解除衍生關聯，保留輸入文字；不清除 Hours／Quantity／Result／Note／Start-End／既有 UOM 等事實欄位，不影響其他列。
+- 列編輯沿用既有控制項：搜尋／清空按鈕 flex 排列可換行，開始／結束時間依容器寬度雙欄或單欄。未修改 backend、schema 或 migration，未改單列／複選行為；checkbox 複選與單列 dropdown 的已知混淆仍為 out-of-scope，未解決。
+- 2026-10-29 node scripts/test_item_picker_actions.cjs PASS：模擬 field-change callbacks，驗證 Draft／Pending Review／Returned 選取、直接編輯、清空、metadata 清理、其他列與事實欄位保留及 review_state 不變；Approved 選取／搜尋／清空被拒絕。此為前端 harness，不代替真實 Frappe browser/save integration；Approved 後端凍結沿用 Commit B。
+- node scripts/test_material_target.cjs PASS：舊 cancel-confirmation 預期與取消確認的產品決策衝突，已更新為直接單列替換、不允許彈確認，保留已刪除目標列及 Approved 防護。node scripts/test_review_ui.cjs PASS：四狀態、resubmit、唯讀提示與無 write 權限保護。未為通過測試恢復舊 UX。
+
+- 2026-10-29 獲准只套用 Material 至本地 8086：僅更新 RPM Item Picker Client Script，內容與 working-tree item_picker.js 完全一致，clear-cache；未更新 hooks／Calendar／identity，無 migrate。容器備份 frontend/private/backups/material-20261029-081658/ 包含 client-script-before.json、candidate.js、business-before.json。套用前後 Work Log／Line／Review Event 全表資料一致。
+- 真實 browser：monica 本人 Draft RWL-2026-00035 第 1 列搜尋／選取 RPM-POC-SHOCK，無舊確認視窗，保存／重載後內容及 item_code／item_name_snapshot 正確；正常鍵盤直接編輯解除關聯並保留文字；清空按鈕即清空內容，無確認。已恢復原內容並正常保存／重載，三張業務表逐欄比較除 modified／modified_by 外完全一致；其他列與事實欄位未變。正常保存產生 Version 歷程保留。
+- Desktop 實際 DOM：操作按鈕同列、時間欄位雙欄無重疊；393×852 窄畫面實際列編輯：按鈕容納於容器內，起訖時間堆疊且可捲動，搜尋按鈕可開啟候選視窗。窄畫面完整選取／清空保存循環尚未獨立執行，不能視為全流程 PASS。
+- 2026-10-30 acceptance 判定足夠：Draft browser PASS、desktop／393×852 responsive usability PASS、三項 Node regression PASS；Pending Review／Returned 可操作與 Approved 禁止操作為 harness PASS。Material 未修改 Review backend、permission 或 lifecycle，Commit B 的 lifecycle／Approved freeze integration 與人工驗收證據仍適用。
+- Pending Review browser NOT TESTED：正常 transition 僅 submit／approve／return，無 Pending → Draft 動作；不為此將既有 Draft 送審或產生無法恢復原狀的 Review Event。Returned browser NOT TESTED：不刻意建立 Returned 或其歷史。Approved browser NOT TESTED：現有測試帳號 monica 對 RWL-2026-00038 的 Form read permission 為 false，未放寬權限或修改 Approved 資料。
+- Narrow/mobile 完整 save cycle NOT TESTED；393×852 本輪證據限 responsive usability，資料操作與 save／reload／restore 已有 desktop browser PASS。上述 NOT TESTED 如實列為本輪核准接受的 residual risk，不視為 Material blocker，未宣稱各狀態 browser PASS。
+- 未發現已驗證範圍的實際 FAIL／regression；準備 pure Material staging，尚未 commit。單列／複選混淆仍為 out-of-scope；不納入 Calendar、Continuation 或其他功能。
+
 ## 2026-10-20：Work Target 日常流程暫停（本地 8086）
 
 - 預設隱藏側欄 Target 入口、Daily Work Log 工作列 Target 欄位、手機卡片 Target 與關聯目標導航。直接開啟 Target Form 顯示停用提示，原有權限及 API 規則保留；不是撤銷資料存取權限。

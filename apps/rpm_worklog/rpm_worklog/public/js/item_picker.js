@@ -27,8 +27,7 @@ frappe.ui.form.on('RPM Daily Work Log', {
                     choose = async item => {
                         const typed = input.value;
                         close();
-                        // Commit the editor before opening a modal: blur may otherwise change
-                        // row.work_item while the replacement confirmation is pending.
+                        // Commit the editor before applying the selected material.
                         input.blur();
                         await frappe.model.set_value(row.doctype,row.name,'work_item',typed);
                         await rpm_choose_item(frm,row,item);
@@ -77,11 +76,35 @@ function rpm_material_toolbar(frm) {
         if (row) { frm.rpm_material_row = row.name; frm.script_manager.trigger(event,row.doctype,row.name); }
     };
     $('<button type="button" class="btn btn-primary" style="margin:4px">').text(__('Search Item')).appendTo(area).on('click', () => action('search_item'));
-    $('<button type="button" class="btn btn-default" style="margin:4px">').text(__('Remove Item Link')).appendTo(area).on('click', () => action('clear_item'));
+    $('<button type="button" class="btn btn-default" style="margin:4px">').text('清空內容與物料關聯').appendTo(area).on('click', () => action('clear_item'));
 }
 frappe.ui.form.on('RPM Work Log Line', {
+    form_render(frm,cdt,cdn) {
+        const form = frm.fields_dict.lines.grid.grid_rows_by_docname[cdn]?.grid_form;
+        if (!form) return;
+        const fields = form.fields_dict;
+        fields.clear_item?.$input.text('清空內容與物料關聯');
+        // Group existing controls without replacing their inputs or event handlers.
+        for (const [names, cls] of [
+            [['search_item','clear_item'],'rpm-material-actions'],
+            [['start_time','end_time'],'rpm-entry-times']
+        ]) {
+            const first = fields[names[0]]?.$wrapper, second = fields[names[1]]?.$wrapper;
+            if (!first?.length || !second?.length || first.parent().hasClass(cls)) continue;
+            const group = $('<div>').addClass(cls).insertBefore(first);
+            group.append(first,second);
+        }
+        if (!document.getElementById('rpm-entry-layout')) {
+            $('<style id="rpm-entry-layout">').text(`
+                .rpm-material-actions {display:flex;flex-wrap:wrap;gap:8px}
+                .rpm-material-actions > .frappe-control {width:auto;min-width:0}
+                .rpm-entry-times {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0 16px}
+                .rpm-entry-times > .frappe-control {width:100%;max-width:none;min-width:0}
+            `).appendTo(document.head);
+        }
+    },
     work_item(frm,cdt,cdn) {
-        frappe.model.set_value(cdt,cdn,{item_code:'',item_name_snapshot:''});
+        return frappe.model.set_value(cdt,cdn,{item_code:'',item_name_snapshot:'',item_stock_uom:'',item_conversion_factor:0});
     },
     lines_add(frm,cdt,cdn) { frm.rpm_material_row = cdn; rpm_material_toolbar(frm); },
     lines_remove(frm) { rpm_material_toolbar(frm); },
@@ -117,22 +140,13 @@ frappe.ui.form.on('RPM Work Log Line', {
     },
     clear_item(frm,cdt,cdn) {
         if ((frm.doc.review_state === 'Approved')) return;
-        frappe.model.set_value(cdt,cdn,{item_code:'',item_name_snapshot:'',item_stock_uom:'',item_conversion_factor:0});
-        frappe.show_alert({message:__('Item link removed; work content and unit retained'),indicator:'blue'});
+        return frappe.model.set_value(cdt,cdn,{work_item:'',item_code:'',item_name_snapshot:'',item_stock_uom:'',item_conversion_factor:0});
     }
 });
 async function rpm_choose_item(frm,row,item) {
     const valid = () => (frm.doc.lines || []).includes(row) && !(frm.doc.review_state === 'Approved');
     if (!valid()) return;
     const text = `${item.name} | ${item.item_name}`.slice(0,140);
-    const original = row.work_item || '';
-    if (original && original !== text) {
-        const esc = frappe.utils.escape_html;
-        const confirmed = await new Promise(resolve => frappe.confirm(
-            `將替換第 ${row.idx} 列的內容「${esc(original)}」為「${esc(text)}」。其他列不變，是否繼續？`,
-            () => resolve(true), () => resolve(false)));
-        if (!confirmed || !valid() || (row.work_item || '') !== original) return;
-    }
     await frappe.model.set_value(row.doctype,row.name,'work_item',text);
     await frappe.model.set_value(row.doctype,row.name,'item_code',item.name);
     await frappe.model.set_value(row.doctype,row.name,'item_name_snapshot',item.item_name);
