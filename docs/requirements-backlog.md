@@ -12,7 +12,7 @@
 - Analysis impact：用途為 UI exposure 調整；Dataset／grain／授權／JOIN／加總規則均不變；CSV、XLSX、Report、Dashboard 保留原 contract。驗證六表資料／schema 指紋不變、UI 不清除參照及 lifecycle regression；不是移除 Target 分析資料。既有 native export 問題不屬本次修正。
 
 - NAV-01 關聯目標新分頁保留個人側欄：2026-10-08 本地已實作，使用者回報驗收大體符合需求；尚未發布／更新 VM。
-- 待辦（尚未實作）：[CAL-01 我的工作紀錄月曆 — PoC](#cal-01我的工作紀錄月曆--poc2026-10-05確認)，排在 Work Target lifecycle 完成後，不插入目前批次。
+- CAL-01：[我的工作紀錄月曆 — PoC](#cal-01我的工作紀錄月曆--poc2026-10-05確認)，2026-11-02 本地核心 browser 與自動測試驗收足夠，待提交；未部署 VM。
 - 已實作：UI-01 物料操作前移、UI-02 頁首送審、WF-02 批次送審、CH-01 可設定報表/圖表；下方未勾選為提出需求時的歷史狀態。驗收/部署界線以 PROJECT_STATUS 及其證據連結為準。
 - 延期：跨頁自動刷新（低優先級）；數量進度、完成率、自動結案暫不開發。
 - 待處理：跨日目標 Open/Closed/Archived 顯示翻譯。
@@ -32,7 +32,45 @@
 
 ## CAL-01：我的工作紀錄月曆 — PoC（2026-10-05 確認）
 
-狀態：已確認 backlog，尚未實作；Work Target lifecycle 完成後進行。本次只記錄需求，不代表已開始開發或部署。
+狀態（2026-11-02）：分支 `codex/my-work-log-calendar-poc` 候選已於本地 8086 完成核准範圍的核心驗收及隔離自動測試；待提交，未部署 VM。成功標準是本人紀錄可找到、Calendar 不修改日期、不擴大授權，不是視覺 Dashboard。
+
+### 實作契約與 source audit
+
+- 採方案 C：我的工作紀錄 List 按鈕 → Dialog → Frappe 既有 `calendar.bundle.js` / `frappe.FullCalendar` → `rpm_worklog.calendar.events`。沒有獨立 Page URL 或 DB Page/Calendar View 記錄。
+- Frappe 16.33.0 `FormMeta.add_code` 對 Custom DocType 提前返回，無法僅靠 `doctype_calendar_js`；native Calendar 包裝層預設有 editable/select/create/update，故不使用該包裝層，也不註冊 native Calendar/Gantt view。
+- Endpoint GET 只接受 start/end（RPC cmd 為傳輸欄位），額外業務參數拒絕。重用 `log_scope('Self')`：啟用 User、Pilot、唯一 Active Employee、parent employee AND owner。並非以原生 DocType get_list 權限推測 Self scope；無 ignore_permissions。
+- 日期字串 YYYY-MM-DD，start inclusive/end exclusive，1–62 天；最多 5000 events，超限明確報錯，不截斷。全部 review_state 保留，docstatus=2 排除，與既有 Self predicate 一致。
+- Contract v1：start/end/events；event 只有 id/title/start/end/allDay。title 固定「工作紀錄｜文件編號」，不讀取業務 title、Hours、Quantity 或工作內容。event end 為下一天，date-only，不經 UTC 轉換。
+- 關閉即銷毀 UI；切月回應有 generation guard，切帳號與關閉後舊回應不能套用。empty、authorization failure、query/network failure 分開顯示，失敗清除舊事件且提供重試。
+- Native `frappe.desk.calendar.update_event` 以 app-side override 精準拒絕 RPM Daily Work Log。其他 DocType 直接 import 原 Python function，傳入原 args/field_map；不再次走 RPC dispatch，沒有遞迴。正常 Form save 不受此 override 影響。
+- Frappe `handler.execute_cmd` 先解析 override，再 whitelist/HTTP method 檢查；`override_whitelisted_method` 取最後一個 hook。未來其他 app 若覆寫同一路徑，須檢查 effective hook；此防護不攔截可信 server code 的直接 Python 呼叫。
+- app asset 掛載列表入口，不覆寫既有 bulk-submit settings；不需同步 Client Script、改 schema 或執行 migration。
+
+### 2026-10-15 自動測試與證據界線
+
+- `scripts/test_work_log_calendar.py`：WSL 隔離 `analysis-fresh.internal`，實際 Frappe 16.33.0 + MariaDB；candidate 僅置於 /tmp 並在測試 process 載入，hook map 僅在 process 內注入。不替換已安裝 app、不啟用 HTTP 上的 candidate。
+- PASS：Self AND owner、竄改參數、同日多張、review/docstatus、月/年/閏日與 exclusive end、空期間/DB error、欄位 allowlist、Guest/disabled/no Employee/duplicate Employee/no Pilot、上限明確報錯。
+- PASS：實際 handler dispatch 拒絕 Work Log update_event、其他 DocType 委派一次、真實 Event 更新成功、其他 DocType 原權限仍拒絕；草稿正常 Form save 可改日期、Approved 仍鎖定。所有測試資料 transaction rollback。
+- `scripts/test_work_log_calendar_ui.cjs` PASS：禁止寫入 options/handlers、Form URL、empty/error/401/403、過期/關閉/換使用者回應、event 欄位 allowlist、入口不重複。
+- 上述為 10-15 checkpoint；11-02 重跑 backend/UI 及最小 Review regression PASS。後續 browser 與未測範圍見下節，不將 harness 視為 browser 證據。
+
+### 2026-11-02 最小 Final Acceptance
+
+- Browser PASS：本人十月四張自然同日紀錄 RWL-2026-00032～00035，日期／ID 正確，各自開啟正確可讀 Form；相鄰月往返及空期間正常；拖曳不改日期、無 resize 入口、空白格不新增，access log 無 Calendar／Work Log 寫入請求。
+- Runtime PASS：已安裝檔案及 HTTP asset 與 candidate 相符，effective override 拒絕 Work Log，其他 DocType native delegation 保留。三張業務表全欄位指紋前後一致，無新歷史資料、無 migrate／額外 runtime 套用。
+- Automated PASS：Calendar backend rollback integration、Calendar UI/layout harness、Review UI。真實其他 DocType Event 更新在隔離站驗證；8086 delegation 僅 process mock，避免修改既有資料。
+- NOT TESTED／accepted residual risk：393px 有資料畫面、跨年 UI、browser error/retry、完整 account switch、keyboard/touch、complete image、全 DocType／壓力／多裝置矩陣。日格長 ID 截斷及一次未穩定重現的返回 List 按鈕觀察如實保留，詳見 PROJECT_STATUS；不宣稱完整視覺／可及性驗收。
+- 最小 v1 核心驗收足夠，待 pure Calendar staging／commit 授權；不擴張 Team、排程、分析、inline editing 或 Continuation。
+
+### Browser acceptance checklist（歷史完整清單；非全部為 v1 blocker）
+
+1. Pilot 從本人 List 開月曆；其他頁面沒有月曆按鈕；重進列表不重複按鈕，原批次送審正常。
+2. 同日多張各自可辨識，點事件開正確 Form 並保留個人側欄；無工時或工作內容出現在 event。
+3. 上/下月、跨年、月底補齊格日期正確；同日大量事件、手機寬度可逐一開啟。
+4. drag/resize/空格點選不新增或修改，Network 無寫入；直接通用 Calendar update_event 修改 Work Log 被拒絕。正常草稿 Form 日期修改仍依原規則，核准單仍鎖定。
+5. 正常空月份與 403/500/斷網不同；失敗清除舊事件、可重試；快切月份/關閉/重新開啟不顯示舊回應。
+6. Employee → Manager → Employee 只顯示各自 Self；沒有 Pilot 的管理者不能查，其他員工/name/doctype 參數不能越權。
+7. 移除新增 asset/hook/endpoint 後原 Work Log/Line 資料及列表/Form 不變。移除 guard 會恢復原生 Calendar API 行為，須明確記錄，不宣稱仍受 guard 保護。
 
 - 使用 Frappe 原生 Calendar 作為 Daily Work Log 的日期瀏覽介面，不引入第三方 calendar library。
 - 一張 Daily Work Log 對應一個 event，同日允許多張；僅顯示本人已保存紀錄，點擊 event 開啟既有 Form。
@@ -49,9 +87,9 @@ Analysis impact：
 - Dataset：既有 Daily Work Log 的授權投影，不取代既有 Analysis Dataset。
 - 粒度：一張已保存 Daily Work Log 一列／一個 event。
 - 權限：重用 Self authorization，保留既有文件讀取限制；不得擴大資料範圍。
-- JOIN / 加總規則：不因工作子列 JOIN 複製 event；若顯示 Total Hours，使用 parent 已保存值，每張只出現一次，不改寫或重新推算工時。
+- JOIN / 加總規則：只讀 parent，不 JOIN 工作子列；同日不合併。沒有 Hours/Quantity，無可 SUM 的業務數值。
 - 使用端：Calendar；本 PoC 不新增 CSV、XLSX、Report 或 Dashboard。
-- 驗證：實作時留下授權／越權、事件數與文件數、顯示工時與保存值的對帳證據；目前尚未執行 PoC 測試。
+- 驗證：上述隔離測試已覆蓋授權／越權與事件/parent 數量對帳；無 JOIN，無工時或數量需 reconciliation，無匯出故匯出欄位驗證不適用；核心 browser 驗收見上節，其他範圍不得推定通過。
 - 不納入理由：此功能是既有資料的導航介面，不產生新業務事實，因此不另建管理分析 Dataset。
 
 ## 來源與證據

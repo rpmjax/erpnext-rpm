@@ -55,6 +55,36 @@
 - 隔離自動測試：dormant boot/UI、導航、Target 權限、lifecycle、彙整及分頁通過；測試使用 HEAD review.py 排除 Review editability，rollback 後三張業務表指紋一致、欄位名稱／型別／options 不變。本機證據：`.local/commit-a-validation-20261021/REPORT.md`、CSV、測試腳本與輸出（ignored，本機保留，非 repo 發布附件）。
 - Commit A 已提交 `778ebe49cbeaa5364abc79070bba2c037629f692`；只納入 dormant 與對應測試／文件，不混入 Calendar、Review editability 或其他 UI，未因此部署 VM。分析匯出增加工作目標名稱屬另案，尚未實作，既有 Analysis contract 不變。
 
+## 2026-11-02：Calendar v1 Final Acceptance（本地 8086；待提交）
+
+- 基線 HEAD 為 Repository Stabilization `afe3e7e2d49198d47466d8198f1e1014d2603bda`；本次只驗收既有 Calendar candidate，沒有 implementation 修改、migration、VM 更新或新增業務測試紀錄。
+- Runtime PASS：8086 已安裝 calendar.py、Calendar JS 與 candidate 一致，HTTP asset 200 且內容相同；app_include_js 與 effective override 正確。本輪不需再套用 runtime 或同步 DB Client Script。
+- 已安裝 runtime dispatch PASS：普通使用者經 frappe.handler 的 effective override 更新 RPM Daily Work Log 被 PermissionError 拒絕；其他 DocType 原函式委派一次（8086 此項用 process-only mock，沒有業務寫入）。其他 DocType 的真實 Event 更新／原權限拒絕另由隔離 integration test 證明。
+- Browser PASS（2026-10-30、11-02）：monica 本人 Employee／Pilot（亦有 Manager Pilot，無 System Manager）使用 Self 月曆；2026-10-16 自然存在的 RWL-2026-00032～00035 四張皆顯示於正確日期，各自點擊開正確且可讀的原 Form，保留個人側欄；後端逐筆 read permission 為 true。沒有為同日測試建立資料。
+- Browser PASS：十月 → 十一月空期間 → 十月，重新載入仍為四個事件；拖曳嘗試不移動日期，無 resize 操作入口，空白日期不新增。驗收時段 frontend access log 無 Calendar create/update 或 Work Log save request（Desk 自身讀取 POST／route history 不等同 Work Log 寫入）。
+- 資料完整性 PASS：Daily Work Log／Work Log Line／Work Log Review Event 全表、全欄位含 modified 的 SHA-256，在驗收前、10-30 後、11-02 接續及結束均一致。證據在本機 ignored `.local/calendar-final-20261030/`（before/resume/final JSON、HTTP logs），不作為可攜發布附件。
+- Automated PASS（11-02 browser 後重跑）：test_work_log_calendar.py 在隔離 analysis-fresh.internal / Frappe 16.33.0，含 Self/owner、竄改、同日、日期邊界、RPC 拒絕／委派、原權限、正常 Draft 日期保存及 Approved freeze，transaction rollback；test_work_log_calendar_ui.cjs 含 readonly、empty/error、stale response、dialog layout lifecycle；test_review_ui.cjs 四狀態與無 write 權限保護通過。
+- NOT TESTED／accepted residual risk：本輪 393px 有事件畫面、跨年 UI、error/retry browser、完整 account-switch、鍵盤／touch matrix、完整 image、全部 DocType／5000-event／跨裝置矩陣未執行；相關 harness 不冒充 browser PASS。10-16 的 768px 空月畫面證據僅限其原範圍。事件長 ID 在日格內截斷，完整文字存在 DOM，四個獨立事件均可點開；本輪不作完整視覺／可及性合格宣稱。
+- 接續觀察：一次由 Form 返回 List 後按鈕未開啟 Dialog，reload 後恢復；後續重走 event → Form → List → Calendar 成功，未穩定重現，不宣稱根因已解決。列為 UI residual observation，未改程式或擴張測試；沒有確認的持續性功能 FAIL。
+- 依核准的最小 v1 標準，核心瀏覽／正確導航／無 Calendar 寫入／授權／資料完整性及自動測試證據足夠，準備 pure Calendar staging；尚未 commit/push。以下 10-15、10-16 是歷史 checkpoint，當時未驗收項目以本節更新為準。
+
+## 2026-10-16：Calendar 已套用本地 8086，待使用者驗收
+
+- 同日驗收修正：使用者回報初次開啟月曆欄位擠疊，切月後才恢復。改為 Dialog shown 後 render，ResizeObserver 僅在寬度變化時 updateSize，關閉時 disconnect；加入日期/空白格不提供操作的提示。asset URL 增加版本以避免讀到舊檔。已套用本地；首次開啟及縮至 768px 顯示七欄正常，Node layout lifecycle 與原 UI 測試 PASS。未修改後端授權或資料。
+
+- 僅更新 Windows Docker `rpm-work-target-phase1`、site `frontend`；backend hooks.py/calendar.py/JS 與 frontend JS，clear-cache + restart backend，未 migrate，未更新 Hyper-V/GCP。
+- 原 hooks 及 Work Log/Line/Target 資料指紋保存在容器 `sites/frontend/private/backups/calendar-20261016/`；套用後三表指紋相同，有效 Calendar override 與 Self endpoint/拒絕 Calendar 寫入檢查 PASS。
+- Browser 已以當前登入員工開啟 Dialog，真實 HTTP 查詢成功，該期間本人無紀錄，正確顯示空期間；窄畫面按鈕位於右上「⋯」選單。未為測試新增資料或切換帳號。事件點擊/同日多張/跨帳號等完整 checklist 尚待驗收。
+- 本地截圖 `.local/calendar-local-20261016.png`（不納入 Git）。未 commit/push；下方未套用記錄為歷史 checkpoint。
+
+## 2026-10-15：My Work Log Calendar PoC 已實作，待瀏覽器驗收（未部署）
+
+- 分支 `codex/my-work-log-calendar-poc`，本批未 commit/push、未套用 8086/Hyper-V/GCP。沒有 schema change、migration、新 Page 或資料重算。
+- 本人 List 按鈕 → Dialog → 現有 FullCalendar → 固定 Self endpoint。事件僅日期與「工作紀錄｜編號」，同日不合併；錯誤不當成空結果。
+- app-side override 精準拒絕原生 Calendar update_event 修改 Daily Work Log；其他 DocType 直接委派原函式，正常 Form 日期編輯規則不變。
+- 隔離 Frappe 16.33.0 / MariaDB rollback 測試 PASS（包含真實 RPC dispatch、Event 委派更新、原權限拒絕、草稿可改日期/Approved 鎖定）；Node UI harness PASS。candidate 只在測試 process 載入，未安裝成服務。
+- 完整契約、Analysis impact、證據界線與 browser checklist 見 [CAL-01](requirements-backlog.md#cal-01我的工作紀錄月曆--poc2026-10-05確認)。下一步為獲准套用本地 sandbox 後 browser 驗收；目前不宣稱 browser 或完整 image 驗證通過。
+
 ## 2026-10-15：工時分布 VM 更新與操作驗收確認（使用者回報）
 
 - 本節已由 docs-only Commit D `68b412494d988f10658ee9d2b23977e881e04ee7` 保存；提交未新增部署或驗收證據。
