@@ -2,6 +2,8 @@ from pathlib import Path
 import frappe
 
 def install():
+    from rpm_worklog.continuation_setup import preflight as continuation_preflight
+    continuation_preflight()
     if frappe.conf.get('rpm_worklog_managed'):
         from rpm_worklog.bootstrap import bootstrap
         bootstrap()
@@ -115,3 +117,5 @@ def install():
     install_entry_time()
     from rpm_worklog.notifications import install as install_notifications
     install_notifications()
+    from rpm_worklog.continuation_setup import install as install_continuation
+    install_continuation()

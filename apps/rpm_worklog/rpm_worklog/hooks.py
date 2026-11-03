@@ -9,6 +9,7 @@ after_install = "rpm_worklog.setup.install"
 after_migrate = "rpm_worklog.setup.install"
 doc_events = {
     "RPM Daily Work Log": {
+        "before_insert": "rpm_worklog.continuation.prepare_copy",
         "before_validate": "rpm_worklog.review.validate",
         "on_trash": "rpm_worklog.review.prevent_delete",
     },
@@ -18,6 +19,7 @@ doc_events = {
         "on_trash": "rpm_worklog.review.protect_event",
     },
     "RPM Work Log Line": {
+        "before_insert": "rpm_worklog.continuation.prepare_copy",
         "before_validate": "rpm_worklog.review.protect_line",
         "on_trash": "rpm_worklog.review.protect_line",
     },

@@ -22,23 +22,27 @@ def protect_line(doc, method=None, *, check_incoming=True):
     """Guard direct Document writes; parent saves already validate their parent.
 
     Read persisted ownership even when a payload claims to be new or reparents
-    an existing line. Lock parents before the child, as normal parent saves do.
+    an existing line. Frappe may already hold child locks; additional locks use
+    NOWAIT so conflicting lock orders abort rather than wait on each other.
     This deliberately does not recalculate non-Approved parent totals.
     """
     fields = ['parent', 'parenttype', 'parentfield']
-    old = frappe.db.get_value('RPM Work Log Line', doc.name, fields, as_dict=True) if doc.name else None
+    from rpm_worklog import continuation
+    old = continuation.current_line(doc.name)
     parents = set()
     for relation in (old, doc if check_incoming else None):
         if relation and relation.parenttype == DT and relation.parent:
             parents.add(relation.parent)
     for name in sorted(parents):
-        require_unapproved(lock(name))
+        require_unapproved(continuation.current_parent(name))
     if old:
-        current = frappe.db.sql('SELECT parent, parenttype, parentfield FROM `tabRPM Work Log Line` WHERE name=%s FOR UPDATE', (doc.name,), as_dict=True)
+        current = frappe.db.sql('SELECT parent, parenttype, parentfield FROM `tabRPM Work Log Line` WHERE name=%s FOR UPDATE NOWAIT', (doc.name,), as_dict=True)
         if not current or any(current[0].get(field) != old.get(field) for field in fields):
             frappe.throw(_('Record changed; reload before continuing'), frappe.TimestampMismatchError)
     if method != 'on_trash' and (doc.parenttype != DT or doc.parentfield != 'lines' or not doc.parent):
         frappe.throw(_('Invalid work log line parent'))
+    if check_incoming:
+        continuation.validate_direct(doc, method)
 
 def validate(doc, method=None):
     if doc.is_new():
@@ -57,6 +61,8 @@ def validate(doc, method=None):
     # The incoming parent is already checked above (or is not inserted yet).
     for line in doc.lines or []:
         protect_line(line, check_incoming=False)
+    from rpm_worklog.continuation import validate_parent
+    validate_parent(doc)
     validate_data(doc)
 
 def prevent_delete(doc, method=None):
@@ -64,6 +70,8 @@ def prevent_delete(doc, method=None):
         state = lock(doc.name).review_state
         if state not in (None, '', 'Draft') or frappe.db.exists('RPM Work Log Review Event', {'work_log':doc.name}):
             frappe.throw(_('Reviewed work logs cannot be deleted'))
+        from rpm_worklog.continuation import prevent_parent_delete
+        prevent_parent_delete(doc)
 
 def protect_event(doc, method=None):
     if not _EVENT_WRITE.get() or not doc.is_new():

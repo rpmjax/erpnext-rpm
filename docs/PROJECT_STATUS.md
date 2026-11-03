@@ -1,5 +1,11 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-11-03：Continuation Phase 1 candidate（待提交授權）
+
+- 基線 `6c34176e97bf60e97041a32268b95873d0d64229`，branch `codex/worklog-continuation`。僅兩欄 schema、additive installer、backend invariant／NOWAIT current-read 保護與測試；無 public action API／UI。
+- 詳細 contract、重跑方式、隔離測試證據與限制見 [Continuation Phase 1](continuation-phase1.md)。保留 Review freeze、Analysis line grain、Material／Calendar／Work Target 語意。
+- 隔離 fresh install／upgrade／rerun、invariants、兩 connection 競爭及 DML rollback 已驗證；業務表指紋恢復一致。未套用 8086、未部署 production；本工作包待精確 staged snapshot 與 commit 授權。
+
 ## 2026-10-30：Repository Stabilization（待本工作包提交）
 
 - 基線 HEAD：`18b7186d1f34302ca14ca24da1a8eb437c940ae2`；功能入口見 [FEATURE_MAP](FEATURE_MAP.md)。僅測試／文件對齊，不改 production implementation。
