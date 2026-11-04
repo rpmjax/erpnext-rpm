@@ -1,5 +1,11 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-11-03：Continuation Phase 2 candidate（待提交授權）
+
+- 基線 `f04abb14e9a8f819716f1bbb0b49fd2ab6620f10`。新增 Self-only current-tip query、今日 destination options、Track／Stop／Resume／Today 原子 action；無 UI、schema 或 migration 變更。
+- API contract、隔離 RPC／兩連線競爭與 rollback 證據、regression、NOT TESTED／residual risk 見 [Continuation Phase 2](continuation-phase2.md)。Phase 1 foundation 與既有 Review／Analysis／Material／Calendar／Work Target implementation 不變。
+- 未套用 8086 或 production；candidate 待使用者核准 commit，不代表 Phase 3 已開始。
+
 ## 2026-11-03：Continuation Phase 1 candidate（待提交授權）
 
 - 基線 `6c34176e97bf60e97041a32268b95873d0d64229`，branch `codex/worklog-continuation`。僅兩欄 schema、additive installer、backend invariant／NOWAIT current-read 保護與測試；無 public action API／UI。
