@@ -124,6 +124,33 @@ def get_today_destination_options(**extra):
         can_create=bool(frappe.has_permission(c.PARENT, 'create')))
 
 
+@frappe.whitelist(methods=['GET'])
+def get_continuation_actions(work_log_id, **extra):
+    """Display hints only. Actions must still lock and revalidate every request."""
+    arguments(extra)
+    params = identity()
+    doc = frappe.get_doc(c.PARENT, work_log_id)
+    own(doc, params)
+    writable = doc.review_state != 'Approved' and doc.has_permission('write')
+    successors = {r[0] for r in frappe.db.sql(
+        'SELECT DISTINCT s.continued_from FROM `tabRPM Work Log Line` s '
+        'JOIN `tabRPM Work Log Line` l ON l.name=s.continued_from '
+        'WHERE l.parent=%s AND l.parenttype=%s AND l.parentfield=%s',
+        (doc.name, c.PARENT, 'lines'))}
+    rows = []
+    for line in doc.lines:
+        tip = line.name not in successors
+        state = c.state(line)
+        rows.append(dict(line_id=line.name,
+            can_track=bool(writable and tip and state == 'Not Tracked'),
+            can_stop=bool(writable and tip and state == 'Tracked'),
+            can_resume=bool(writable and tip and state == 'Stopped'),
+            can_continue=bool(tip and state == 'Tracked'
+                and line.result in ('In Progress', 'Blocked')
+                and getdate(doc.work_date) <= getdate(nowdate()))))
+    return dict(work_log=doc.name, modified=doc.modified, rows=rows)
+
+
 def change_state(line_id, before, after):
     parent, line = locked_source(line_id, write=True)
     if c.state(line) != before:

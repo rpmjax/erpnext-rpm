@@ -1,0 +1,133 @@
+// Executable UI/controller harness; no browser geometry or HTTP claims.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('apps/rpm_worklog/rpm_worklog/public/js/continuation.js','utf8');
+const nodes=[],dialogs=[],messages=[],calls=[];
+let routeHandler,formHandler,reply,freezes=0,unfreezes=0;
+class Element {
+    constructor(tag='div'){this.tag=tag;this.children=[];this.handlers={};this.attrs={};this.props={};this.value='';nodes.push(this);}
+    text(v){if(v===undefined)return this.value;this.value=String(v);return this;}
+    appendTo(parent){parent.children.push(this);return this;}
+    on(name,fn){this.handlers[name]=fn;if(name.startsWith('form-refresh'))formHandler=fn;return this;}
+    attr(k,v){this.attrs[k]=v;return this;}
+    prop(k,v){this.props[k]=v;return this;}
+    empty(){this.children=[];return this;}
+    find(selector){const found=descendants(this).filter(n=>selector==='button'?n.tag.includes('<button'):n.attrs[selector.slice(1,-1)]);
+        return {length:found.length,prop:(k,v)=>found.forEach(n=>n.props[k]=v)};}
+}
+function descendants(node){return node.children.flatMap(n=>[n,...descendants(n)]);}
+const document={head:new Element(),body:new Element(),getElementById:id=>nodes.find(n=>n.tag.includes(`id="${id}"`))};
+const docEvents=new Element();
+const $=value=>value===document?docEvents:value instanceof Element?value:new Element(value);
+class Dialog {
+    constructor(options){this.options=options;this.fields_dict={};this.values={};this.primary=new Element('button');
+        for(const f of options.fields){this.fields_dict[f.fieldname]={df:{...f},$wrapper:new Element()};this.values[f.fieldname]=f.default ?? '';}
+        dialogs.push(this);}
+    show(){this.visible=true;} hide(){this.visible=false;this.onhide?.();}
+    get_primary_btn(){return this.primary;}
+    set_value(k,v){this.values[k]=v;}
+    set_df_property(k,p,v){this.fields_dict[k].df[p]=v;}
+    get_values(){return Object.values(this.fields_dict).some(f=>f.df.reqd&&!this.values[f.df.fieldname])?null:{...this.values};}
+}
+const frappe={session:{user:'employee'},user_roles:['RPM Work Log Pilot'],
+    utils:{escape_html:x=>String(x).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')},
+    dom:{freeze:()=>freezes++,unfreeze:()=>unfreezes++},msgprint:m=>messages.push(m),
+    call:async request=>{calls.push(request);return reply(request);},ui:{Dialog},
+    router:{on:(_,fn)=>routeHandler=fn},get_route:()=>['List','RPM Daily Work Log','List'],after_ajax:fn=>fn()};
+const context={frappe,document,$,window:{},MutationObserver:class{observe(){}disconnect(){}}};
+vm.createContext(context);vm.runInContext(source,context);
+const ui=frappe.rpm_continuation;
+const response=message=>({message});
+const mutationCalls=()=>calls.filter(c=>c.type==='POST');
+const button=(dialog,label)=>Object.values(dialog.fields_dict).flatMap(f=>descendants(f.$wrapper))
+    .find(n=>n.tag.includes('<button')&&n.value===label);
+const notice=dialog=>descendants(dialog.fields_dict.notice?.$wrapper||dialog.fields_dict.content.$wrapper)
+    .find(n=>n.tag.includes('rpm-continuation-status'))?.value;
+function form(state='Draft'){
+    let dirty=false;
+    return {doc:{doctype:'RPM Daily Work Log',name:'RWL-1',owner:'employee',modified:'version1',review_state:state,
+        work_date:'2026-11-04',lines:[{name:'L1',work_item:'工作',result:'In Progress'}]},page:{wrapper:new Element()},
+        is_new:()=>false,is_dirty:()=>dirty,dirty:()=>dirty=true,reloads:0,
+        reload_doc:async function(){this.reloads++;},add_custom_button(label,fn){return new Element('<button>').text(label).on('click',fn).appendTo(this.page.wrapper);}};
+}
+const line={line_id:'L1',work_log:'RWL-1',work_date:'2026-11-04',work_item:'工作',result:'In Progress'};
+const options={date:'2026-11-04',destinations:[{name:'RWL-2',title:'今日',modified:'version2'}],can_create:true};
+const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:'L1',...flags}]});
+(async()=>{
+    // Form visibility relies on server capability flags, not editable metadata.
+    for(const [flag,label,method] of [['can_track','加入待續工作','track_continuation'],
+        ['can_stop','移出待續工作','stop_continuation'],['can_resume','加入待續工作','resume_continuation']]){
+        const frm=form();let queried=0;
+        reply=async r=>r.type==='GET'?(queried++,data({[flag]:true})):response({line_id:'L1'});
+        const d=await ui.open(frm);assert(button(d,label));
+        await button(d,label).handlers.click();
+        assert.equal(calls.at(-2).method,'rpm_worklog.continuation_api.'+method);
+        assert(queried>=2);assert.equal(frm.reloads,1);d.hide();
+    }
+    for(const state of ['Draft','Pending Review','Returned','Approved']){
+        reply=async()=>data({can_continue:true});const d=await ui.open(form(state));
+        assert(button(d,'今天繼續'));assert(!button(d,'移出待續工作'));assert(!button(d,'加入待續工作'));d.hide();
+    }
+    reply=async()=>data({can_stop:true});let d=await ui.open(form());
+    assert(button(d,'移出待續工作'));assert(!button(d,'今天繼續'));d.hide(); // Completed tip
+    reply=async()=>data({});d=await ui.open(form());assert(!button(d,'今天繼續'));d.hide(); // predecessor
+    const foreign=form();foreign.doc.owner='another';ui.attach_form(foreign);assert.equal(foreign.page.wrapper.children.length,0);
+    const own=form();formHandler(null,own);ui.attach_form(own);assert.equal(own.page.wrapper.children.length,1);
+    frappe.user_roles=['RPM Work Log Manager Pilot'];const before=calls.length;assert.equal(await ui.open(),undefined);
+    assert.equal(calls.length,before);frappe.user_roles=['RPM Work Log Pilot'];
+    reply=async r=>r.method.endsWith('get_current_continuations')?response({rows:[line]}):data({can_continue:true});
+    d=await ui.open();assert(button(d,'今天繼續'));assert(calls.at(-1).args.work_log_id==='RWL-1');d.hide();
+    reply=async()=>response({rows:[]});d=await ui.open();assert(notice(d).includes('沒有待續'));d.hide();
+    reply=async()=>{throw {status:403};};d=await ui.open();assert(notice(d).includes('權限'));d.hide();
+
+    // Cancel and incomplete facts never call a mutation. Destination has no default.
+    reply=async()=>response(options);const start=mutationCalls().length;
+    d=await ui.today(line);assert.equal(d.values.destination,'');assert.equal(d.values.hours,'');assert.equal(d.values.result,'');
+    await d.options.primary_action();assert.equal(mutationCalls().length,start);d.hide();
+    assert.equal(mutationCalls().length,start);
+    for(const missing of ['destination','hours','result','work_item']){
+        d=await ui.today(line);d.values={...d.values,destination:'RWL-2',hours:1,result:'進行中',work_item:'今日工作',[missing]:''};
+        await d.options.primary_action();assert.equal(mutationCalls().length,start);d.hide();
+    }
+    for(const hours of [-1,25,'not-a-number']){
+        d=await ui.today(line);d.values={...d.values,destination:'RWL-2',hours,result:'進行中'};
+        await d.options.primary_action();assert.equal(mutationCalls().length,start);d.hide();
+    }
+    for(const create of [true,false]){
+        let sent;const frm=form();reply=async r=>r.type==='GET'?response(options):(sent=r.args,response({work_log:'NEW-1'}));
+        d=await ui.today(line,frm);d.values={...d.values,destination:create?'建立新的今日紀錄':'RWL-2',hours:0.5,result:'擱置'};
+        await d.options.primary_action();assert.equal(sent.facts.hours,0.5);assert.equal(sent.facts.result,'Blocked');
+        assert.equal(sent.line_id,'L1');assert.equal(sent.facts.continued_from,undefined);
+        assert.equal(sent.facts.continuation_state,undefined);assert.equal(frm.reloads,1);
+        if(create){assert.equal(sent.create_new,true);assert.equal(sent.destination,undefined);}
+        else{assert.equal(sent.destination,'RWL-2');assert.equal(sent.expected_modified,'version2');}
+        assert(!d.visible);assert(messages.at(-1).message.includes('/desk/rpm-daily-work-log/NEW-1'));
+    }
+    for(const type of ['ContinuationConflict','ValidationError','PermissionError']){
+        reply=async r=>{if(r.type==='GET')return response(options);throw {exc_type:type};};
+        d=await ui.today(line);d.values={...d.values,destination:'RWL-2',hours:1,result:'進行中'};
+        const n=mutationCalls().length;await d.options.primary_action();
+        assert.equal(mutationCalls().length,n+1);assert(d.visible);assert(notice(d).includes(type==='PermissionError'?'權限':'重新載入'));
+        assert.equal(d.values.hours,1);assert.equal(d.values.destination,'');d.hide();
+    }
+    // Dirty data stays untouched both before a request and during an in-flight response.
+    const dirty=form();dirty.dirty();const n=mutationCalls().length;
+    assert.equal(await ui.mutate('track_continuation',{line_id:'L1'},dirty,'employee'),null);
+    assert.equal(mutationCalls().length,n);
+    const concurrent=form();reply=async()=>{concurrent.dirty();return response({line_id:'L1'});};
+    await ui.mutate('track_continuation',{line_id:'L1'},concurrent,'employee');assert.equal(concurrent.reloads,0);
+    const failedReload=form();failedReload.reload_doc=async()=>{throw Error('reload failed');};
+    reply=async()=>response({line_id:'L1'});assert(await ui.mutate('stop_continuation',{},failedReload,'employee'));
+    assert(messages.at(-1).includes('伺服器已完成操作'));
+    // Double-click submits once, and route/account changes cannot reuse a dialog.
+    let resolve;reply=async r=>r.type==='GET'?response(options):new Promise(r=>resolve=r);
+    d=await ui.today(line);d.values={...d.values,destination:'RWL-2',hours:1,result:'進行中'};
+    const count=mutationCalls().length;const saving=d.options.primary_action();await d.options.primary_action();
+    assert.equal(mutationCalls().length,count+1);resolve(response({work_log:'RWL-2'}));await saving;
+    reply=async()=>response(options);d=await ui.today(line);routeHandler();assert(!d.visible);
+    frappe.session.user='other';await assert.rejects(()=>ui.mutate('stop_continuation',{},null,'employee'));
+    assert.equal(freezes,unfreezes);
+    const css=nodes.find(n=>n.tag.includes('rpm-continuation-style')).value;
+    for(const marker of ['flex-wrap:wrap','min-height:44px','max-width:600px','overflow-wrap:anywhere'])assert(css.includes(marker));
+    assert(!source.includes('frappe.model.set_value'));assert(!source.includes('frm.set_value'));
+    console.log('CONTINUATION_UI_PASS: eligibility, Self exposure, all actions, dialogs, explicit destination/facts, cancel, errors, no retries, dirty guard, responsive CSS contract');
+})().catch(e=>{console.error(e);process.exitCode=1;});

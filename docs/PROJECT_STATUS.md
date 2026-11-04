@@ -1,5 +1,11 @@
 # PROJECT STATUS — 五分鐘接手
 
+## 2026-11-04：Continuation Phase 3 candidate（待提交授權）
+
+- 基線 `8b40426b9d6b8b547a2433fbd70966ba0e78e33b`。新增選用的個人待續清單／本單操作 Dialog／今天繼續 Dialog，及已核准的 Self-only 唯讀資格 API；既有 mutation、Phase 1 invariant、schema 不變。
+- 資格 API 整合、前端 harness、Phase 1／2、Review／Material／Calendar regression PASS；responsive CSS 契約已測，真實 desktop／mobile browser 驗收仍為 NOT TESTED，保留 Phase 4。
+- 詳細入口、安裝模式、證據與 residual risks 見 [Continuation Phase 3](continuation-phase3.md)。未套用 8086、未部署、未 commit。
+
 ## 2026-11-03：Continuation Phase 2 candidate（待提交授權）
 
 - 基線 `f04abb14e9a8f819716f1bbb0b49fd2ab6620f10`。新增 Self-only current-tip query、今日 destination options、Track／Stop／Resume／Today 原子 action；無 UI、schema 或 migration 變更。

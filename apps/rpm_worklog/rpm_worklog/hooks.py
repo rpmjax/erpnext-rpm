@@ -36,6 +36,7 @@ has_permission = {'RPM Work Target':'rpm_worklog.targets.has_permission'}
 permission_query_conditions = {'RPM Work Target':'rpm_worklog.targets.permission_query'}
 
 app_include_js = ['/assets/rpm_worklog/js/sidebar.js', '/assets/rpm_worklog/js/work_log_calendar.js?v=20261016-layout1']
+app_include_js += ['/assets/rpm_worklog/js/continuation.js?v=20261104-phase3']
 
 override_whitelisted_methods = {
     'frappe.desk.calendar.update_event': 'rpm_worklog.calendar.update_event',
