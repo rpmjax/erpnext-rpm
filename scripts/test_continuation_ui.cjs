@@ -1,7 +1,7 @@
 // Executable UI/controller harness; no browser geometry or HTTP claims.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('apps/rpm_worklog/rpm_worklog/public/js/continuation.js','utf8');
-const nodes=[],dialogs=[],messages=[],calls=[];
+const nodes=[],dialogs=[],messages=[],calls=[],observers=[];
 let routeHandler,formHandler,reply,freezes=0,unfreezes=0;
 class Element {
     constructor(tag='div'){this.tag=tag;this.children=[];this.handlers={};this.attrs={};this.props={};this.value='';nodes.push(this);}
@@ -33,7 +33,7 @@ const frappe={session:{user:'employee'},user_roles:['RPM Work Log Pilot'],
     dom:{freeze:()=>freezes++,unfreeze:()=>unfreezes++},msgprint:m=>messages.push(m),
     call:async request=>{calls.push(request);return reply(request);},ui:{Dialog},
     router:{on:(_,fn)=>routeHandler=fn},get_route:()=>['List','RPM Daily Work Log','List'],after_ajax:fn=>fn()};
-const context={frappe,document,$,window:{},MutationObserver:class{observe(){}disconnect(){}}};
+const context={frappe,document,$,window:{},MutationObserver:class{constructor(fn){this.fn=fn;observers.push(this);}observe(){}disconnect(){this.disconnected=true;}}};
 vm.createContext(context);vm.runInContext(source,context);
 const ui=frappe.rpm_continuation;
 const response=message=>({message});
@@ -45,9 +45,9 @@ const notice=dialog=>descendants(dialog.fields_dict.notice?.$wrapper||dialog.fie
 function form(state='Draft'){
     let dirty=false;
     return {doc:{doctype:'RPM Daily Work Log',name:'RWL-1',owner:'employee',modified:'version1',review_state:state,
-        work_date:'2026-11-04',lines:[{name:'L1',work_item:'工作',result:'In Progress'}]},page:{wrapper:new Element()},
+        work_date:'2026-11-04',lines:[{name:'L1',work_item:'工作',result:'In Progress'}]},page:{wrapper:new Element(),menu:{0:{}},hasEntry:false,is_in_group_button_dropdown(){return this.hasEntry;}},
         is_new:()=>false,is_dirty:()=>dirty,dirty:()=>dirty=true,reloads:0,
-        reload_doc:async function(){this.reloads++;},add_custom_button(label,fn){return new Element('<button>').text(label).on('click',fn).appendTo(this.page.wrapper);}};
+        reload_doc:async function(){this.reloads++;},add_custom_button(label,fn){this.page.hasEntry=true;const existing=this.page.wrapper.children.find(n=>n.value===label);if(existing)return existing;return new Element('<button>').text(label).on('click',fn).appendTo(this.page.wrapper);}};
 }
 const line={line_id:'L1',work_log:'RWL-1',work_date:'2026-11-04',work_item:'工作',result:'In Progress'};
 const options={date:'2026-11-04',destinations:[{name:'RWL-2',title:'今日',modified:'version2'}],can_create:true};
@@ -71,7 +71,17 @@ const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:
     assert(button(d,'移出待續工作'));assert(!button(d,'今天繼續'));d.hide(); // Completed tip
     reply=async()=>data({});d=await ui.open(form());assert(!button(d,'今天繼續'));d.hide(); // predecessor
     const foreign=form();foreign.doc.owner='another';ui.attach_form(foreign);assert.equal(foreign.page.wrapper.children.length,0);
-    const own=form();formHandler(null,own);ui.attach_form(own);assert.equal(own.page.wrapper.children.length,1);
+    const own=form();formHandler(null,own);
+    assert.equal(own.page.wrapper.children.length,1);
+    own.page.hasEntry=false; // Native rebuild removes menu entry but keeps desktop button.
+    observers.at(-1).fn();assert.equal(own.page.hasEntry,true);
+    assert.equal(own.page.wrapper.children.length,1);
+    ui.attach_form(own);assert.equal(own.page.wrapper.children.length,1);
+    const watched=observers.at(-1);
+    watched.fn();watched.fn();assert.equal(own.page.wrapper.children.length,1);
+    formHandler(null,own);assert.equal(watched.disconnected,true);
+    assert.equal(own.page.wrapper.children.length,1);
+    const refreshed=observers.at(-1);routeHandler();assert.equal(refreshed.disconnected,true);
     frappe.user_roles=['RPM Work Log Manager Pilot'];const before=calls.length;assert.equal(await ui.open(),undefined);
     assert.equal(calls.length,before);frappe.user_roles=['RPM Work Log Pilot'];
     reply=async r=>r.method.endsWith('get_current_continuations')?response({rows:[line]}):data({can_continue:true});
@@ -98,7 +108,7 @@ const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:
         await d.options.primary_action();assert.equal(sent.facts.hours,0.5);assert.equal(sent.facts.result,'Blocked');
         assert.equal(sent.line_id,'L1');assert.equal(sent.facts.continued_from,undefined);
         assert.equal(sent.facts.continuation_state,undefined);assert.equal(frm.reloads,1);
-        if(create){assert.equal(sent.create_new,true);assert.equal(sent.destination,undefined);}
+        if(create){assert.equal(sent.create_new,1);assert.equal(new URLSearchParams({create_new:sent.create_new}).get('create_new'),'1');assert.equal(sent.destination,undefined);}
         else{assert.equal(sent.destination,'RWL-2');assert.equal(sent.expected_modified,'version2');}
         assert(!d.visible);assert(messages.at(-1).message.includes('/desk/rpm-daily-work-log/NEW-1'));
     }

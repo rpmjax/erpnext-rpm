@@ -193,7 +193,8 @@
             if (!create && !chosen) {status.text('請重新載入並選擇今日紀錄。');return;}
             const args = {line_id:source.line_id, facts:{work_item:values.work_item,
                 hours:Number(values.hours), result:results[values.result]},
-                ...(create ? {create_new:true} : {destination:chosen.name,expected_modified:chosen.modified})};
+                // Frappe form-encodes scalars: use the API's explicit '1' wire value.
+                ...(create ? {create_new:1} : {destination:chosen.name,expected_modified:chosen.modified})};
             busy = true; reload.prop('disabled',true); dialog.get_primary_btn().prop('disabled',true);
             try {
                 const result = await ui.mutate('continue_today', args, frm, user);
@@ -213,8 +214,19 @@
     ui.attach_form = frm => {
         if (frm?.doctype !== DT && frm?.doc?.doctype !== DT) return;
         if (!ui.roles_ok() || frm.is_new() || frm.doc.owner !== frappe.session.user) return;
-        if (!$(frm.page.wrapper).find('[data-rpm-continuation-form]').length)
+        if (!$(frm.page.wrapper).find('[data-rpm-continuation-form]').length
+            || !frm.page.is_in_group_button_dropdown(frm.page.menu,'li > a.grey-link > span','待續工作'))
             frm.add_custom_button('待續工作', () => ui.open(frm)).attr('data-rpm-continuation-form','1');
+    };
+    let formObserver;
+    ui.watch_form = frm => {
+        formObserver?.disconnect();
+        if (frm?.doc?.doctype !== DT || !frm.page?.menu?.[0]) return;
+        // Save-state refresh can rebuild only the overflow menu after form-refresh.
+        // Keep its native duplicate-safe entry in sync with the desktop button.
+        formObserver = new MutationObserver(()=>ui.attach_form(frm));
+        formObserver.observe(frm.page.menu[0],{childList:true,subtree:true});
+        ui.attach_form(frm);
     };
     const attach = () => {
         const list = window.cur_list;
@@ -232,7 +244,7 @@
         observer.observe(document.body,{childList:true,subtree:true});
         frappe.after_ajax(()=>{const r=frappe.get_route(); if(r[0]==='List'&&r[1]===DT&&attach()) observer.disconnect();});
     }
-    frappe.router.on('change',()=>{for (const dialog of [...dialogs]) dialog.hide(); schedule();});
+    frappe.router.on('change',()=>{formObserver?.disconnect(); for (const dialog of [...dialogs]) dialog.hide(); schedule();});
     $(document).on('page-change.rpm-continuation',schedule)
-        .on('form-refresh.rpm-continuation',(_,frm)=>frappe.after_ajax(()=>ui.attach_form(frm)));
+        .on('form-refresh.rpm-continuation',(_,frm)=>frappe.after_ajax(()=>ui.watch_form(frm)));
 })();
