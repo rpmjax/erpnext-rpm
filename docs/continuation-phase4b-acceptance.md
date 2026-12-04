@@ -650,3 +650,13 @@ PASS for synthetic data only. A cold copy of the source volumes from 645d8125079
 B retains the source volumes, candidate copy, backup batch 20261203_135719 in /home/paskadmin/h11-synthetic-645d81250796-oroPFaA8, and rehearsal evidence in /home/paskadmin/h11-upgrade-rehearsal-CNrpKaO0. B／8094 and C were outside this rehearsal.
 
 Formal H11／H12 acceptance remains pending. This rehearsal used a cold volume copy and server dispatch. The next gates are the decision on protection of production data at rest on B, authorization and collection of a consistent production backup, and an independent restore with production data and history verification before the formal upgrade rehearsal.
+
+### B／8095 encrypted storage and cold-boot checkpoint — 2026-12-04
+
+PASS for the isolated source-version environment with synthetic data. B／8095 uses a dedicated LUKS2 volume mounted at /srv/h11-secure from /dev/mapper/h11-data (ext4). The Dec 3 unmounted test rejected MariaDB startup. On Dec 4 the operator reported that B／8094 automatically started its nine containers, B／8095 stayed stopped before manual unlock, and no swap was active before unlock. The original /swap.img systemd unit had been masked.
+
+After manual unlock and mount, the only active swap was /srv/h11-secure/swapfile (4 GiB, 0 B used at verification). All six B／8095 containers ran, with MariaDB and backend healthy and workers and scheduler stopped. A received {"message":"pong"} through the 8095 SSH tunnel.
+
+Read-only checks returned RWL-2026-00001 / brj5fooqa9 at 0.250 hours and In Progress. The private attachment h11-synthetic-rehearsal07a51b.txt matched SHA-256 50348dd17501f8f32f58236ad5be22ebec2652752350db3bee3883313882d2d6. B／8095 remains on source 645d81250796; candidate 65cf696 and existing rehearsal evidence are retained.
+
+Formal H11／H12 remain pending. No production data was imported and C was outside this verification. A consistent production backup and an independent isolated restore remain separate authorized steps.
