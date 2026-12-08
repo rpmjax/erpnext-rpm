@@ -145,6 +145,8 @@ def validate_row(row, parent, old=None):
             readable = frappe.get_doc(PARENT, source.parent)
             readable.update({field: source_parent.get(field) for field in ('employee', 'owner', 'review_state', 'work_date')})
             readable.check_permission('read')
+            if source_parent.owner != frappe.session.user:
+                frappe.throw('只能續接本人的工作列', frappe.PermissionError)
             if state(source) != 'Tracked' or source.result not in ('In Progress', 'Blocked'):
                 frappe.throw('Predecessor is not an active tracked tip')
             if successors(source.name):
@@ -181,8 +183,30 @@ def validate_parent(doc):
     for old in old_rows:
         if old.name not in incoming:
             require_deletable(current_line(old.name))
+    pending = set()
     for row in doc.lines or []:
-        validate_row(row, doc, current_line(row.name))
+        old = current_line(row.name)
+        source = row.__dict__.pop('rpm_continuation_source', None)
+        if source is None:
+            validate_row(row, doc, old)
+            continue
+        if (old or not isinstance(source, str) or not source.strip()
+                or state(row) != 'Not Tracked' or predecessor(row)
+                or frappe.flags.in_import):
+            frappe.throw('只能將待續工作帶入新的工作列')
+        owner = doc.owner if doc.is_new() else current_parent(doc.name).owner
+        if owner != frappe.session.user:
+            frappe.throw('只能續接到本人的工作紀錄', frappe.PermissionError)
+        if source in pending:
+            frappe.throw('同一筆待續工作只能帶入一次')
+        pending.add(source)
+        original = current_line(source)
+        if not original or original.parent == doc.name:
+            frappe.throw('請從另一份工作紀錄選擇可續接的工作列')
+        row.continued_from = source
+        row.continuation_state = 'Tracked'
+        with _internal_write():
+            validate_row(row, doc)
 
 
 def validate_direct(doc, method=None):

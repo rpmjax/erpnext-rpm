@@ -38,6 +38,7 @@
         try {
             const result = await ui.request(method, args);
             if (frappe.session.user !== user) throw {exc_type:'PermissionError'};
+            if (method === 'track_selected' && result.rows?.length === 0) return result;
             // Freeze prevents user typing while saving/reloading. Never discard
             // a dirty form, including changes from another async client script.
             if (frm && frm.doc.name === name && !frm.is_dirty()) {
@@ -48,6 +49,12 @@
             return result;
         } finally { frappe.dom.unfreeze(); }
     };
+
+    ui.track_summary = result => [
+        result.rows.length ? `已加入 ${result.rows.length} 筆` : '沒有新增待續工作',
+        result.already_tracked.length ? `${result.already_tracked.length} 筆已在待續追蹤` : '',
+        result.already_continued.length ? `${result.already_continued.length} 筆已續接，已略過` : '',
+    ].filter(Boolean).join('；') + '。';
     function style() {
         if (document.getElementById('rpm-continuation-style')) return;
         $('<style id="rpm-continuation-style">').text(`
@@ -144,6 +151,150 @@
         return dialog;
     };
 
+    ui.add_to_log = (frm, source) => {
+        if (frm.doc.review_state === 'Approved' || frm.doc.name === source.work_log
+            || !frm.doc.work_date || String(source.work_date) > frm.doc.work_date
+            || (frm.doc.lines || []).some(row => row.rpm_continuation_source === source.line_id))
+            return false;
+        const values = {
+            rpm_continuation_source:source.line_id,
+            work_item:source.work_item, activity_type:source.activity_type,
+            item_code:source.item_code, item_name_snapshot:source.item_name_snapshot,
+            record_quantity:source.record_quantity, uom:source.uom,
+            hours:0, quantity:0, note:'', start_time:null, end_time:null, result:'In Progress',
+        };
+        const first = frm.doc.lines?.[0];
+        const empty_first = frm.is_new() && first?.__islocal
+            && ['work_item','activity_type','note','start_time','end_time','item_code',
+                'item_name_snapshot','item_stock_uom','uom','work_target','continued_from',
+                'rpm_continuation_source'].every(field => first[field] == null || first[field] === '')
+            && ['hours','quantity','record_quantity','item_conversion_factor']
+                .every(field => Number(first[field] ?? 0) === 0)
+            && (!first.result || first.result === 'In Progress')
+            && (!first.continuation_state || first.continuation_state === 'Not Tracked');
+        if (empty_first) Object.assign(first, values);
+        else frm.add_child('lines', values);
+        frm.dirty();
+        frm.refresh_field('lines');
+        return true;
+    };
+
+    ui.pick_for_log = async frm => {
+        const user = frappe.session.user, doc = frm.doc, date = doc.work_date;
+        if (!date) { frappe.msgprint('請先選擇工作日期。'); return; }
+        style();
+        const dialog = new frappe.ui.Dialog({title:'帶入待續工作',
+            fields:[{fieldname:'content',fieldtype:'HTML'}]});
+        dialogs.add(dialog);
+        let closed = false;
+        dialog.onhide = () => {closed = true; dialogs.delete(dialog);};
+        const root = dialog.fields_dict.content.$wrapper;
+        const status = $('<p class="rpm-continuation-status" role="status">')
+            .text('正在載入…').appendTo(root);
+        dialog.show();
+        try {
+            const {rows} = await ui.request('get_current_continuations', {to_date:date});
+            if (closed || frappe.session.user !== user) return;
+            const options = rows.filter(row => row.work_log !== doc.name
+                && !(doc.lines || []).some(line => line.rpm_continuation_source === row.line_id));
+            status.text(options.length ? '帶入後請在工作列填寫本日工時、數量、處理內容與結果，再使用原本的儲存。'
+                : '這個日期沒有可帶入的待續工作。');
+            for (const row of options) {
+                const card = $('<section class="rpm-continuation-card">').appendTo(root);
+                $('<strong>').text(row.work_item).appendTo(card);
+                $('<p>').text(`${row.work_date}｜${progress[row.result] || row.result}`).appendTo(card);
+                button(card, '帶入目前工作紀錄', () => {
+                    if (frm.doc !== doc || frm.doc.work_date !== date || frappe.session.user !== user) {
+                        status.text('目前表單或日期已變更，請重新開啟待續清單。');
+                        return;
+                    }
+                    if (!ui.add_to_log(frm, row)) {
+                        status.text('這筆待續工作已帶入或目前無法編輯。');
+                        return;
+                    }
+                    dialog.hide();
+                    frappe.show_alert({message:'已帶入工作列，填妥後請儲存。', indicator:'blue'});
+                });
+            }
+        } catch (error) { if (!closed) status.text(ui.error_text(error)); }
+    };
+
+    ui.protected_row = row => Boolean(row && !row.__islocal &&
+        (row.continued_from || ['Tracked', 'Stopped'].includes(row.continuation_state)));
+    const delete_message = '所選工作列含待續歷史，無法刪除。工作列及其他未儲存的修改已保留。若只是停止追蹤，請使用「移出待續工作」。';
+
+    ui.guard_grid_delete = (frm, grid) => {
+        if (grid.rpm_continuation_delete_guard) return;
+        grid.rpm_continuation_delete_guard = true;
+        const protect = (method, rows) => {
+            const original = grid[method];
+            grid[method] = function (...args) {
+                if (rows().some(ui.protected_row)) {
+                    frappe.msgprint(delete_message);
+                    return;
+                }
+                return original.apply(this, args);
+            };
+        };
+        // Frappe's Delete All skips the per-row removal event.
+        protect('delete_rows', () => grid.get_selected_children());
+        protect('delete_all_rows', () => frm.doc.lines || []);
+    };
+
+    frappe.ui?.form?.on?.('RPM Work Log Line', {
+        before_lines_remove(frm, _cdt, cdn) {
+            if (ui.protected_row((frm.doc.lines || []).find(row => row.name === cdn))) {
+                frappe.throw(delete_message);
+            }
+        },
+    });
+
+    let mobileObserver;
+    ui.attach_grid = frm => {
+        mobileObserver?.disconnect();
+        const grid = frm.fields_dict?.lines?.grid;
+        if (!grid?.wrapper) return;
+        ui.guard_grid_delete(frm, grid);
+        const area = frm.rpm_continuation_grid || (frm.rpm_continuation_grid =
+            $('<div class="rpm-continuation-actions">').insertBefore(grid.wrapper));
+        area.empty();
+        const current = frm.is_new();
+        if (!ui.roles_ok() || frm.doc.review_state === 'Approved'
+            || (current ? !frm.perm?.[0]?.create : !frm.perm?.[0]?.write || frm.doc.owner !== frappe.session.user)) return;
+        style();
+        button(area, '帶入待續工作', () => ui.pick_for_log(frm));
+        if (!current && frm.rpm_mobile_cards?.[0]) {
+            const mobile = frm.rpm_mobile_cards;
+            const addChecks = () => mobile.children('.rpm-mobile-work-card').each((index, node) => {
+                const row = frm.doc.lines?.[index];
+                const card = $(node);
+                if (!row || row.__islocal || card.find('.rpm-continuation-select').length) return;
+                const label = $('<label class="me-2">').appendTo(card);
+                $('<input type="checkbox" class="rpm-continuation-select">').val(row.name).appendTo(label);
+                label.append(' 選擇此列');
+            });
+            mobileObserver = new MutationObserver(addChecks);
+            mobileObserver.observe(mobile[0], {childList:true});
+            addChecks();
+        }
+        if (!current) button(area, '將勾選列加入待續', async event => {
+            if (!ui.clean(frm)) return;
+            const names = [...new Set([
+                ...grid.get_selected(),
+                ...(frm.rpm_mobile_cards?.find('input.rpm-continuation-select:checked').map((_, el) => el.value).get() || []),
+            ])];
+            if (!names.length) { frappe.msgprint('請先勾選要加入待續的工作列。'); return; }
+            const control = $(event.currentTarget).prop('disabled', true);
+            try {
+                const result = await ui.mutate('track_selected', {work_log_id:frm.doc.name, line_ids:names,
+                    expected_modified:frm.doc.modified}, frm, frappe.session.user);
+                if (result) frappe.show_alert({message:ui.track_summary(result),
+                    indicator:result.rows.length ? 'green' : 'blue'});
+            } catch (error) { frappe.msgprint(ui.error_text(error)); }
+            finally { control.prop('disabled', false); }
+        });
+    };
+
     ui.today = async (source, frm, after = async()=>{}) => {
         if (!ui.clean(frm)) return;
         style();
@@ -222,6 +373,7 @@
     ui.watch_form = frm => {
         formObserver?.disconnect();
         if (frm?.doc?.doctype !== DT || !frm.page?.menu?.[0]) return;
+        ui.attach_grid(frm);
         // Save-state refresh can rebuild only the overflow menu after form-refresh.
         // Keep its native duplicate-safe entry in sync with the desktop button.
         formObserver = new MutationObserver(()=>ui.attach_form(frm));
@@ -244,7 +396,8 @@
         observer.observe(document.body,{childList:true,subtree:true});
         frappe.after_ajax(()=>{const r=frappe.get_route(); if(r[0]==='List'&&r[1]===DT&&attach()) observer.disconnect();});
     }
-    frappe.router.on('change',()=>{formObserver?.disconnect(); for (const dialog of [...dialogs]) dialog.hide(); schedule();});
+    frappe.router.on('change',()=>{formObserver?.disconnect(); mobileObserver?.disconnect();
+        for (const dialog of [...dialogs]) dialog.hide(); schedule();});
     $(document).on('page-change.rpm-continuation',schedule)
         .on('form-refresh.rpm-continuation',(_,frm)=>frappe.after_ajax(()=>ui.watch_form(frm)));
 })();

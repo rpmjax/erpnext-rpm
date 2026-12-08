@@ -3,6 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const source=fs.readFileSync('apps/rpm_worklog/rpm_worklog/public/js/continuation.js','utf8');
 const nodes=[],dialogs=[],messages=[],calls=[],observers=[];
 let routeHandler,formHandler,reply,freezes=0,unfreezes=0;
+let lineEvents;
 class Element {
     constructor(tag='div'){this.tag=tag;this.children=[];this.handlers={};this.attrs={};this.props={};this.value='';nodes.push(this);}
     text(v){if(v===undefined)return this.value;this.value=String(v);return this;}
@@ -31,7 +32,8 @@ class Dialog {
 const frappe={session:{user:'employee'},user_roles:['RPM Work Log Pilot'],
     utils:{escape_html:x=>String(x).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')},
     dom:{freeze:()=>freezes++,unfreeze:()=>unfreezes++},msgprint:m=>messages.push(m),
-    call:async request=>{calls.push(request);return reply(request);},ui:{Dialog},
+    call:async request=>{calls.push(request);return reply(request);},
+    throw:message=>{throw Error(message);},ui:{Dialog,form:{on:(_doctype,events)=>lineEvents=events}},
     router:{on:(_,fn)=>routeHandler=fn},get_route:()=>['List','RPM Daily Work Log','List'],after_ajax:fn=>fn()};
 const context={frappe,document,$,window:{},MutationObserver:class{constructor(fn){this.fn=fn;observers.push(this);}observe(){}disconnect(){this.disconnected=true;}}};
 vm.createContext(context);vm.runInContext(source,context);
@@ -71,7 +73,81 @@ const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:
     assert(button(d,'移出待續工作'));assert(!button(d,'今天繼續'));d.hide(); // Completed tip
     reply=async()=>data({});d=await ui.open(form());assert(!button(d,'今天繼續'));d.hide(); // predecessor
     const foreign=form();foreign.doc.owner='another';ui.attach_form(foreign);assert.equal(foreign.page.wrapper.children.length,0);
+    const unchanged=form();
+    const skipped={rows:[],already_tracked:['L1'],already_continued:['L2']};
+    reply=async()=>response(skipped);
+    assert.equal(await ui.mutate('track_selected',{},unchanged,'employee'),skipped);
+    assert.equal(unchanged.reloads,0);
+    assert.match(ui.track_summary(skipped),/沒有新增待續工作.*1 筆已在待續追蹤.*1 筆已續接/);
+    const mixed={rows:['L3'],already_tracked:['L1'],already_continued:['L2']};
+    reply=async()=>response(mixed);
+    assert.equal(await ui.mutate('track_selected',{},unchanged,'employee'),mixed);
+    assert.equal(unchanged.reloads,1);
+    assert.match(ui.track_summary(mixed),/已加入 1 筆/);
     const own=form();formHandler(null,own);
+    const draft=form();
+    draft.doc.work_date='2026-11-06';
+    draft.add_child=(table,values)=>{assert.equal(table,'lines');draft.doc.lines.push(values);};
+    draft.refresh_field=field=>assert.equal(field,'lines');
+    const draftSource={...line,work_log:'OLD-1',item_code:'ITEM',hours:2,quantity:3,result:'Blocked'};
+    const beforeDraft=calls.length;
+    assert(ui.add_to_log(draft,draftSource));
+    const added=draft.doc.lines.at(-1);
+    assert.equal(added.rpm_continuation_source,'L1');
+    assert.equal(added.item_code,'ITEM');
+    assert.equal(added.hours,0);assert.equal(added.quantity,0);assert.equal(added.result,'In Progress');
+    assert.equal(added.continued_from,undefined);assert.equal(added.continuation_state,undefined);
+    assert(!ui.add_to_log(draft,draftSource));
+    assert(!ui.add_to_log(draft,{...draftSource,line_id:'L2',work_date:'2026-11-07'}));
+    assert(!ui.add_to_log(draft,{...draftSource,line_id:'L2',work_log:draft.doc.name}));
+    assert.equal(calls.length,beforeDraft);assert(draft.is_dirty());
+    const blank={name:'local-1',__islocal:1,work_item:'',result:'In Progress',hours:0,quantity:0};
+    const fresh=form();
+    fresh.is_new=()=>true;
+    fresh.doc.lines=[blank];
+    fresh.refresh_field=field=>assert.equal(field,'lines');
+    fresh.add_child=(_table,values)=>fresh.doc.lines.push(values);
+    assert(ui.add_to_log(fresh,draftSource));
+    assert.equal(fresh.doc.lines.length,1);
+    assert.equal(fresh.doc.lines[0],blank);
+    assert.equal(blank.rpm_continuation_source,'L1');
+    assert.equal(blank.result,'In Progress');
+    assert(ui.add_to_log(fresh,{...draftSource,line_id:'L2'}));
+    assert.equal(fresh.doc.lines.length,2);
+    for (const [field,value] of [['note','填過的內容'],['hours',0.5],['quantity',1],
+        ['result','Blocked'],['record_quantity',1],['start_time','08:00:00'],['item_code','ITEM']]) {
+        const entered={name:'local-2',__islocal:1,[field]:value};
+        fresh.doc.lines=[entered];
+        assert(ui.add_to_log(fresh,draftSource));
+        assert.equal(fresh.doc.lines.length,2);
+        assert.equal(entered[field],value);
+    }
+    const edited=form();
+    edited.doc.title='未儲存的標題';
+    const ordinary=edited.doc.lines[0];
+    const protectedLine={name:'L2',continuation_state:'Tracked'};
+    edited.doc.lines.push(protectedLine);
+    edited.dirty();
+    let selected=[ordinary,protectedLine], removed=0;
+    const grid={
+        get_selected_children:()=>selected,
+        delete_rows(){removed++;},
+        delete_all_rows(){removed++;},
+    };
+    ui.guard_grid_delete(edited,grid);
+    ui.guard_grid_delete(edited,grid);
+    grid.delete_rows();
+    grid.delete_all_rows();
+    assert.equal(removed,0);
+    assert.equal(edited.doc.title,'未儲存的標題');assert.equal(edited.doc.lines.length,2);
+    assert.throws(()=>lineEvents.before_lines_remove(edited,'RPM Work Log Line','L2'),/未儲存/);
+    assert.doesNotThrow(()=>lineEvents.before_lines_remove(edited,'RPM Work Log Line','L1'));
+    assert(ui.protected_row({continued_from:'L0'}));
+    assert(ui.protected_row({continuation_state:'Stopped'}));
+    assert(!ui.protected_row({__islocal:1,rpm_continuation_source:'L0'}));
+    selected=[ordinary];
+    grid.delete_rows();
+    assert.equal(removed,1);
     assert.equal(own.page.wrapper.children.length,1);
     own.page.hasEntry=false; // Native rebuild removes menu entry but keeps desktop button.
     observers.at(-1).fn();assert.equal(own.page.hasEntry,true);

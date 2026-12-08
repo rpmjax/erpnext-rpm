@@ -94,7 +94,8 @@ def get_current_continuations(from_date=None, to_date=None, **extra):
     if from_date and to_date and from_date > to_date:
         frappe.throw('Invalid date range')
     rows = frappe.db.sql('''SELECT l.name AS line_id, p.name AS work_log, p.work_date,
-        l.work_item, l.activity_type, l.result, p.review_state, l.continuation_state
+        l.work_item, l.activity_type, l.item_code, l.item_name_snapshot,
+        l.record_quantity, l.uom, l.result, p.review_state, l.continuation_state
         FROM `tabRPM Work Log Line` l JOIN `tabRPM Daily Work Log` p ON p.name=l.parent
         WHERE l.parenttype='RPM Daily Work Log' AND l.parentfield='lines' AND '''
         + ' AND '.join(where) + ' ORDER BY p.work_date DESC,p.name,l.idx,l.name LIMIT 1001',
@@ -106,6 +107,37 @@ def get_current_continuations(from_date=None, to_date=None, **extra):
         if row.work_log not in readable:
             readable[row.work_log] = frappe.get_doc(c.PARENT, row.work_log).has_permission('read')
     return dict(rows=[r for r in rows if readable[r.work_log]])
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def track_selected(work_log_id, line_ids, expected_modified, **extra):
+    arguments(extra)
+    names = frappe.parse_json(line_ids) if isinstance(line_ids, str) else line_ids
+    if (not isinstance(names, list) or not names or any(not isinstance(n, str) or not n for n in names)
+            or len(set(names)) != len(names)):
+        frappe.throw('請勾選有效的工作列')
+    doc = locked_parent(work_log_id)
+    own(doc, identity(), write=True)
+    if not expected_modified or get_datetime(doc.modified) != get_datetime(expected_modified):
+        conflict()
+    rows = {row.name: row for row in doc.lines}
+    changed, already_tracked, already_continued = [], [], []
+    for name in sorted(names):
+        row = rows.get(name)
+        if not row or c.state(row) not in c.STATES:
+            conflict()
+        if c.successors(name):
+            already_continued.append(name)
+            continue
+        if c.state(row) == 'Tracked':
+            already_tracked.append(name)
+            continue
+        with c._internal_write():
+            row.continuation_state = 'Tracked'
+            row.save()
+        changed.append(name)
+    return dict(rows=changed, already_tracked=already_tracked, already_continued=already_continued)
 
 
 @frappe.whitelist(methods=['GET'])

@@ -8,6 +8,11 @@ const ctx={frappe:{router:{on:(name,fn)=>routeCallback=fn},FullCalendar:{Plugins
 vm.createContext(ctx); vm.runInContext(code,ctx);
 const api=ctx.frappe.rpm_work_log_calendar;
 const opts=api.options(()=>{}, id=>{ctx.clicked=id;});
+const withDates=api.options(()=>{},()=>{},date=>{ctx.pickedDate=date;});
+withDates.dateClick({allDay:false,dateStr:'2090-12-31T12:30:00'});
+assert.equal(ctx.pickedDate,undefined);
+withDates.dateClick({allDay:true,dateStr:'2090-12-31'});
+assert.equal(ctx.pickedDate,'2090-12-31');
 for(const key of ['editable','eventStartEditable','eventDurationEditable','droppable','selectable','navLinks'])
     assert.equal(opts[key],false);
 for(const key of ['eventDrop','eventResize','select','dateClick']) assert.equal(opts[key],undefined);
@@ -84,6 +89,29 @@ const event={id:'RWL-1',title:'工作紀錄｜RWL-1',start:'2090-12-31',end:'209
     resized([{contentRect:{width:500}}]); assert.equal(sizes,1);
     api.open(); const closed=api.dialog; closed.on_page_show(); closed.hide();
     await Promise.resolve(); assert.equal(renders,1);
+    const requests=[];
+    let refetches=0;
+    ctx.frappe.call=async request=>{
+        requests.push(request);
+        return {message:request.type==='GET'?{name:'EMP-01'}:{name:'RWL-2'}};
+    };
+    ctx.frappe.show_alert=()=>{};
+    ctx.frappe.ui.Dialog=class {
+        constructor(options){this.options=options;}
+        show(){}
+        hide(){this.onhide();}
+        get_primary_btn(){return {prop(){}};}
+    };
+    const cancel=api.create('2090-12-31',()=>refetches++);
+    assert.equal(cancel.options.fields[0].default,'2090-12-31');
+    cancel.hide(); assert.equal(requests.length,0);
+    const create=api.create('2090-12-31',()=>refetches++);
+    await create.options.primary_action({title:'日誌',work_date:'forged',lines:[{work_item:'工作',hours:1,result:'Completed'}]});
+    assert.equal(requests[1].method,'frappe.client.insert');
+    assert.equal(requests[1].args.doc.work_date,'2090-12-31');
+    assert.equal(requests[1].args.doc.employee,'EMP-01');
+    assert.equal(requests[1].args.doc.lines[0].hours,1);
+    assert.equal(refetches,1);
     console.log('CALENDAR_LAYOUT_PASS: wait for shown, resize width only, disconnect/close-before-load');
     console.log('CALENDAR_UI_PASS: read-only options, navigation, empty/error/403, stale/closed/user requests, minimal fields, entry idempotence');
 })().catch(e=>{console.error(e);process.exitCode=1;});
