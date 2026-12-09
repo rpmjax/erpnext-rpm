@@ -28,8 +28,6 @@ def validate_data(doc):
         if not (qty >= 0 and qty < float('inf')):
             frappe.throw('數量必須為有效的非負數')
         total = total + hours
-    if total > 24:
-        frappe.throw('單張總工時不可超過 24 小時')
     doc.total_hours = total
     from rpm_worklog.targets import validate_entries
     validate_entries(doc)

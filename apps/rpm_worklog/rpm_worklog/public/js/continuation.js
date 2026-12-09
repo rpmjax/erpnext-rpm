@@ -58,18 +58,63 @@
     function style() {
         if (document.getElementById('rpm-continuation-style')) return;
         $('<style id="rpm-continuation-style">').text(`
-            .rpm-continuation-card {border:1px solid var(--border-color,#ddd);border-radius:8px;padding:12px;margin:10px 0;min-width:0;overflow-wrap:anywhere}
             .rpm-continuation-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
             .rpm-continuation-actions .btn {white-space:normal;min-height:44px}
             .rpm-continuation-status {white-space:pre-wrap;overflow-wrap:anywhere}
+            .rpm-continuation-overview-modal .modal-body {padding:12px 16px}
+            .rpm-continuation-overview {margin-bottom:0}
+            .rpm-continuation-overview .rpm-continuation-status {margin:0 0 8px}
+            .rpm-continuation-overview .rpm-continuation-status:empty {display:none}
+            .rpm-continuation-overview .rpm-continuation-actions {gap:6px;margin:0}
+            .rpm-continuation-overview .rpm-continuation-actions .btn {display:inline-flex;align-items:center;min-height:32px;padding:4px 8px}
+            .rpm-continuation-overview .rpm-continuation-toolbar {margin-bottom:8px}
+            .rpm-continuation-overview-list {display:grid;gap:6px;max-height:55vh;overflow:auto}
+            .rpm-continuation-card {
+                display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+                gap:4px 12px;border:1px solid var(--border-color,#ddd);border-radius:6px;padding:8px 10px;
+            }
+            .rpm-continuation-card-copy {flex:1 1 14em;min-width:0;overflow-wrap:anywhere}
+            .rpm-continuation-card-meta {margin:2px 0 0;color:var(--text-muted);font-size:var(--text-xs,12px)}
+            .rpm-continuation-picker {color:var(--text-color);min-width:0}
+            .rpm-continuation-pick-context {display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-bottom:8px}
+            .rpm-continuation-pick-context .btn {padding:0;min-height:24px}
+            .rpm-continuation-search {min-height:36px;margin-bottom:8px}
+            .rpm-continuation-picker .rpm-continuation-status:empty {display:none}
+            .rpm-continuation-pick-list {max-height:45vh;overflow:auto;border:1px solid var(--border-color,#ddd);border-radius:6px}
+            .rpm-continuation-pick-table {width:100%;table-layout:fixed;color:inherit;border-collapse:separate;border-spacing:0}
+            .rpm-continuation-pick-table th,.rpm-continuation-pick-table td {
+                padding:6px 8px;vertical-align:middle;border-top:0;border-bottom:1px solid var(--border-color,#ddd);
+            }
+            .rpm-continuation-pick-table thead th {
+                position:sticky;top:0;z-index:1;background:var(--subtle-fg,var(--control-bg,#f2f4f7));
+            }
+            .rpm-continuation-pick-table th:first-child {width:36px}
+            .rpm-continuation-pick-table th:nth-child(2) {width:7.5em}
+            .rpm-continuation-pick-table th:nth-child(3) {width:10em}
+            .rpm-continuation-pick-table td {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            .rpm-continuation-pick-table input {width:16px;height:16px;margin:0;vertical-align:middle;accent-color:var(--primary)}
+            .rpm-continuation-pick-table .rpm-continuation-pick-unavailable {color:var(--text-muted)}
+            .rpm-continuation-pick-footer {
+                display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;
+            }
+            .rpm-continuation-pick-footer .btn {min-height:40px}
+            @media(max-width:600px) {
+                .rpm-continuation-overview-modal .modal-body {padding:10px 12px}
+                .rpm-continuation-overview .rpm-continuation-actions > * {flex:0 1 auto;min-height:40px}
+                .rpm-continuation-pick-table th,.rpm-continuation-pick-table td {padding:6px 4px}
+                .rpm-continuation-pick-table th:first-child {width:28px}
+                .rpm-continuation-pick-table th:nth-child(2) {width:6.7em}
+                .rpm-continuation-pick-table th:nth-child(3) {width:5em}
+                .rpm-continuation-pick-footer .btn {flex:1 0 100%}
+            }
             @media(max-width:600px) {.rpm-continuation-actions > * {flex:1 1 130px;max-width:100%}}
         `).appendTo(document.head);
     }
     function button(area, label, action) {
         return $('<button type="button" class="btn btn-default">').text(label).appendTo(area).on('click', action);
     }
-    function link(area, name, label = '開啟原始紀錄') {
-        return $('<a class="btn btn-default" target="_blank" rel="noopener">')
+    function link(area, name, label) {
+        return $('<a class="btn btn-default" target="_self">')
             .attr('href', ui.form_url(name)).text(label).appendTo(area);
     }
     ui.actions = flags => [
@@ -77,19 +122,22 @@
         ['can_stop','移出待續工作','stop_continuation'],
         ['can_resume','加入待續工作','resume_continuation'],
     ].filter(([flag]) => flags[flag] === true);
+    ui.can_pick_for_log = frm => ui.roles_ok() && frm.doc.review_state !== 'Approved'
+        && (frm.is_new() ? frm.perm?.[0]?.create
+            : frm.perm?.[0]?.write && frm.doc.owner === frappe.session.user);
 
     ui.open = async frm => {
         if (!ui.roles_ok() || !ui.clean(frm)) return;
         style();
         const user = frappe.session.user;
         const name = frm?.doc.name;
-        const dialog = new frappe.ui.Dialog({title:frm ? '本單待續工作' : '我的待續工作',
+        const dialog = new frappe.ui.Dialog({title:frm ? '本單工作列的待續狀態' : '我的待續工作',
             fields:[{fieldname:'content', fieldtype:'HTML'}]});
-        const root = dialog.fields_dict.content.$wrapper;
-        $('<p>').text('待續工作為選用功能；一般工作紀錄可照常填報。').appendTo(root);
+        dialog.$wrapper.addClass('rpm-continuation-overview-modal');
+        const root = dialog.fields_dict.content.$wrapper.addClass('rpm-continuation-overview');
         const status = $('<p class="rpm-continuation-status" role="status" aria-live="polite">').appendTo(root);
-        const toolbar = $('<div class="rpm-continuation-actions">').appendTo(root);
-        const cards = $('<div>').appendTo(root);
+        const toolbar = $('<div class="rpm-continuation-actions rpm-continuation-toolbar">').appendTo(root);
+        const cards = $('<div class="rpm-continuation-overview-list">').appendTo(root);
         let closed = false, generation = 0, busy = false;
         dialogs.add(dialog);
         dialog.onhide = () => {closed = true; generation++; dialogs.delete(dialog);};
@@ -126,10 +174,12 @@
                 status.text(rows.length ? '' : '目前沒有待續工作。');
                 for (const row of rows) {
                     const card = $('<section class="rpm-continuation-card">').appendTo(cards);
-                    $('<strong>').text(row.work_item || '（未填工作內容）').appendTo(card);
-                    $('<p>').text(`原紀錄日期：${row.work_date}｜目前進度：${progress[row.result] || row.result || '—'}`).appendTo(card);
+                    const copy = $('<div class="rpm-continuation-card-copy">').appendTo(card);
+                    $('<strong>').text(row.work_item || '（未填工作內容）').appendTo(copy);
+                    $('<p class="rpm-continuation-card-meta">')
+                        .text(`${row.work_date}｜${progress[row.result] || row.result || '—'}`).appendTo(copy);
                     const actions = $('<div class="rpm-continuation-actions">').appendTo(card);
-                    link(actions, row.work_log);
+                    link(actions, row.work_log, frm ? '開啟本單' : '開啟最近紀錄');
                     for (const [,label,method] of ui.actions(row)) button(actions, label, async () => {
                         if (busy) return;
                         busy = true; actions.find('button').prop('disabled',true);
@@ -145,26 +195,36 @@
                 if (!closed && ticket === generation) {cards.empty(); status.text(ui.error_text(error));}
             }
         }
+        if (frm && ui.can_pick_for_log(frm)) {
+            $('<button type="button" class="btn btn-primary">').text('帶入待續工作')
+                .appendTo(toolbar).on('click', () => {
+                    dialog.$wrapper.one('hidden.bs.modal', () => ui.pick_for_log(frm));
+                    dialog.hide();
+                });
+        }
         button(toolbar, '重新載入清單', load);
         if (frm) button(toolbar, '我的待續工作', () => {dialog.hide(); ui.open();});
         dialog.show(); await load();
         return dialog;
     };
 
-    ui.add_to_log = (frm, source) => {
-        if (frm.doc.review_state === 'Approved' || frm.doc.name === source.work_log
-            || !frm.doc.work_date || String(source.work_date) > frm.doc.work_date
-            || (frm.doc.lines || []).some(row => row.rpm_continuation_source === source.line_id))
+    ui.can_add_to_log = (doc, source) => doc.review_state !== 'Approved'
+        && doc.name !== source.work_log && Boolean(doc.work_date)
+        && String(source.work_date) <= doc.work_date
+        && !(doc.lines || []).some(row => row.rpm_continuation_source === source.line_id);
+    ui.stage_rows = (doc, sources, is_new, append) => {
+        if (!sources.length || new Set(sources.map(source => source.line_id)).size !== sources.length
+            || !sources.every(source => ui.can_add_to_log(doc, source)))
             return false;
-        const values = {
+        const values = sources.map(source => ({
             rpm_continuation_source:source.line_id,
             work_item:source.work_item, activity_type:source.activity_type,
             item_code:source.item_code, item_name_snapshot:source.item_name_snapshot,
             record_quantity:source.record_quantity, uom:source.uom,
             hours:0, quantity:0, note:'', start_time:null, end_time:null, result:'In Progress',
-        };
-        const first = frm.doc.lines?.[0];
-        const empty_first = frm.is_new() && first?.__islocal
+        }));
+        const first = doc.lines?.[0];
+        const empty_first = is_new && first?.__islocal
             && ['work_item','activity_type','note','start_time','end_time','item_code',
                 'item_name_snapshot','item_stock_uom','uom','work_target','continued_from',
                 'rpm_continuation_source'].every(field => first[field] == null || first[field] === '')
@@ -172,51 +232,143 @@
                 .every(field => Number(first[field] ?? 0) === 0)
             && (!first.result || first.result === 'In Progress')
             && (!first.continuation_state || first.continuation_state === 'Not Tracked');
-        if (empty_first) Object.assign(first, values);
-        else frm.add_child('lines', values);
+        if (empty_first) Object.assign(first, values.shift());
+        for (const row of values) append(row);
+        return true;
+    };
+    ui.add_to_log = (frm, ...sources) => {
+        if (!ui.stage_rows(frm.doc, sources, frm.is_new(), row => frm.add_child('lines', row))) return false;
         frm.dirty();
         frm.refresh_field('lines');
         return true;
     };
 
-    ui.pick_for_log = async frm => {
-        const user = frappe.session.user, doc = frm.doc, date = doc.work_date;
+    const picker_text = row => [row.work_date, row.work_item, row.item_code,
+        row.item_name_snapshot, row.activity_type, progress[row.result]].filter(Boolean);
+    ui.filter_pick_rows = (rows, query) => {
+        const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+        return rows.filter(row => {
+            const haystack = picker_text(row).join(' ').toLocaleLowerCase();
+            return terms.every(term => haystack.includes(term));
+        });
+    };
+
+    ui.pick_for_log = frm => {
+        const doc = frm.doc;
+        return ui.pick_rows({doc,
+            can_apply: () => frm.doc === doc && ui.can_pick_for_log(frm),
+            stage: rows => ui.add_to_log(frm, ...rows),
+            manage: frm.is_new() ? undefined : () => ui.clean(frm) ? () => ui.open(frm) : undefined,
+        });
+    };
+    ui.pick_rows = async ({doc, can_apply, stage, manage}) => {
+        if (!can_apply()) return;
+        const user = frappe.session.user, date = doc.work_date;
         if (!date) { frappe.msgprint('請先選擇工作日期。'); return; }
         style();
-        const dialog = new frappe.ui.Dialog({title:'帶入待續工作',
+        const dialog = new frappe.ui.Dialog({title:'帶入待續工作', size:'large',
             fields:[{fieldname:'content',fieldtype:'HTML'}]});
         dialogs.add(dialog);
         let closed = false;
         dialog.onhide = () => {closed = true; dialogs.delete(dialog);};
-        const root = dialog.fields_dict.content.$wrapper;
+        const root = dialog.fields_dict.content.$wrapper.addClass('rpm-continuation-picker');
+        const context = $('<div class="rpm-continuation-pick-context">').appendTo(root);
+        $('<span class="text-muted">').text(`帶入至 ${date} 的工作紀錄`).appendTo(context);
+        if (manage) {
+            $('<button type="button" class="btn btn-link">').text('管理本單待續狀態').appendTo(context)
+                .on('click', () => {
+                    if (!can_apply()) return;
+                    const open_management = manage();
+                    if (!open_management) return;
+                    dialog.$wrapper.one('hidden.bs.modal', open_management);
+                    dialog.hide();
+                });
+        }
+        const search = $('<input type="search" class="form-control rpm-continuation-search">')
+            .attr('aria-label','搜尋待續工作').attr('placeholder','搜尋工作內容、作業類型或物料…')
+            .prop('disabled',true).appendTo(root);
         const status = $('<p class="rpm-continuation-status" role="status">')
             .text('正在載入…').appendTo(root);
+        const scroll = $('<div class="rpm-continuation-pick-list">').appendTo(root);
+        const table = $('<table class="table table-sm table-hover mb-0 rpm-continuation-pick-table">')
+            .attr('aria-label','待續工作候選清單').appendTo(scroll);
+        const header = $('<tr>').appendTo($('<thead>').appendTo(table));
+        const selectAll = $('<input type="checkbox">').attr('aria-label','全選目前搜尋結果')
+            .prop('disabled',true).appendTo($('<th scope="col">').appendTo(header));
+        for (const heading of ['來源日期','作業類型','工作內容／物料']) {
+            $('<th scope="col">').text(heading).appendTo(header);
+        }
+        const list = $('<tbody>').appendTo(table);
+        const footer = $('<div class="rpm-continuation-pick-footer">').appendTo(root);
+        const count = $('<span role="status">').text('已選取 0 筆').appendTo(footer);
+        let options = [], visible = [];
+        const selected = new Set();
+        const apply = $('<button type="button" class="btn btn-primary">')
+            .text('帶入勾選工作').prop('disabled',true).appendTo(footer);
+        const update_controls = () => {
+            const eligible = visible.filter(row => ui.can_add_to_log(doc, row));
+            const picked = eligible.filter(row => selected.has(row.line_id)).length;
+            selectAll.prop('disabled',!eligible.length).prop('checked',Boolean(eligible.length && picked === eligible.length))
+                .prop('indeterminate',picked > 0 && picked < eligible.length);
+            count.text(`已選取 ${selected.size} 筆`);
+            apply.prop('disabled',!selected.size);
+        };
+        function render(query) {
+            visible = ui.filter_pick_rows(options, query);
+            list.empty();
+            status.text(!options.length ? '目前沒有待續工作。' : !visible.length ? '沒有符合搜尋的工作。'
+                : visible.some(row => !ui.can_add_to_log(doc, row)) ? '來源日期晚於本單的工作無法勾選。' : '');
+            for (const row of visible) {
+                const eligible = ui.can_add_to_log(doc, row);
+                const entry = $('<tr>').appendTo(list);
+                if (!eligible) entry.addClass('rpm-continuation-pick-unavailable').attr('title','來源日期晚於本單');
+                const work = [...new Set([row.work_item, row.item_name_snapshot, row.item_code].filter(Boolean))]
+                    .join('／') || '（未填工作內容）';
+                $('<input type="checkbox">').attr('aria-label',`選取 ${row.work_date} ${work}`)
+                    .prop('checked',selected.has(row.line_id)).prop('disabled',!eligible)
+                    .appendTo($('<td>').appendTo(entry)).on('change', event => {
+                        if (event.currentTarget.checked) selected.add(row.line_id);
+                        else selected.delete(row.line_id);
+                        update_controls();
+                    });
+                for (const value of [row.work_date, row.activity_type || '', work]) {
+                    $('<td>').attr('title',value).text(value).appendTo(entry);
+                }
+            }
+            update_controls();
+        }
+        search.on('input', event => render(event.currentTarget.value));
+        selectAll.on('change', event => {
+            for (const row of visible.filter(row => ui.can_add_to_log(doc, row))) {
+                if (event.currentTarget.checked) selected.add(row.line_id);
+                else selected.delete(row.line_id);
+            }
+            render(search.val() || '');
+        });
+        apply.on('click', () => {
+            if (closed || doc.work_date !== date || frappe.session.user !== user || !can_apply()) {
+                status.text('目前表單或日期已變更，請重新開啟待續清單。');
+                return;
+            }
+            const rows = options.filter(row => selected.has(row.line_id));
+            if (!stage(rows)) {
+                status.text('部分工作列已帶入或目前無法編輯，請重新開啟待續清單。');
+                return;
+            }
+            dialog.hide();
+            frappe.show_alert({message:`已帶入 ${rows.length} 筆工作，填妥後請儲存。`, indicator:'blue'});
+        });
         dialog.show();
         try {
-            const {rows} = await ui.request('get_current_continuations', {to_date:date});
+            const {rows} = await ui.request('get_current_continuations');
             if (closed || frappe.session.user !== user) return;
-            const options = rows.filter(row => row.work_log !== doc.name
+            if (!Array.isArray(rows)) throw new Error('Invalid response');
+            options = rows.filter(row => row.work_log !== doc.name
                 && !(doc.lines || []).some(line => line.rpm_continuation_source === row.line_id));
-            status.text(options.length ? '帶入後請在工作列填寫本日工時、數量、處理內容與結果，再使用原本的儲存。'
-                : '這個日期沒有可帶入的待續工作。');
-            for (const row of options) {
-                const card = $('<section class="rpm-continuation-card">').appendTo(root);
-                $('<strong>').text(row.work_item).appendTo(card);
-                $('<p>').text(`${row.work_date}｜${progress[row.result] || row.result}`).appendTo(card);
-                button(card, '帶入目前工作紀錄', () => {
-                    if (frm.doc !== doc || frm.doc.work_date !== date || frappe.session.user !== user) {
-                        status.text('目前表單或日期已變更，請重新開啟待續清單。');
-                        return;
-                    }
-                    if (!ui.add_to_log(frm, row)) {
-                        status.text('這筆待續工作已帶入或目前無法編輯。');
-                        return;
-                    }
-                    dialog.hide();
-                    frappe.show_alert({message:'已帶入工作列，填妥後請儲存。', indicator:'blue'});
-                });
-            }
+            search.prop('disabled',!options.length);
+            render('');
         } catch (error) { if (!closed) status.text(ui.error_text(error)); }
+        return dialog;
     };
 
     ui.protected_row = row => Boolean(row && !row.__islocal &&
@@ -252,17 +404,26 @@
     let mobileObserver;
     ui.attach_grid = frm => {
         mobileObserver?.disconnect();
-        const grid = frm.fields_dict?.lines?.grid;
-        if (!grid?.wrapper) return;
+        const field = frm.fields_dict?.lines;
+        const grid = field?.grid;
+        if (!grid) return;
         ui.guard_grid_delete(frm, grid);
-        const area = frm.rpm_continuation_grid || (frm.rpm_continuation_grid =
-            $('<div class="rpm-continuation-actions">').insertBefore(grid.wrapper));
+        const anchor = field?.$wrapper?.[0]?.isConnected ? field.$wrapper : grid?.wrapper;
+        if (!anchor?.[0]?.isConnected) return;
+        const area = frm.rpm_continuation_grid ||= $('<div class="rpm-continuation-actions">');
+        if (area[0]?.parentNode !== anchor[0].parentNode) area.insertBefore(anchor);
         area.empty();
         const current = frm.is_new();
-        if (!ui.roles_ok() || frm.doc.review_state === 'Approved'
-            || (current ? !frm.perm?.[0]?.create : !frm.perm?.[0]?.write || frm.doc.owner !== frappe.session.user)) return;
+        if (!ui.can_pick_for_log(frm)) return;
         style();
         button(area, '帶入待續工作', () => ui.pick_for_log(frm));
+        if (!current && ['Draft','Returned'].includes(frm.doc.review_state || 'Draft')) {
+            $('<button type="button" class="btn btn-link">').text('儲存衝突說明').appendTo(area)
+                .on('click', () => frappe.msgprint({
+                    title:'工作紀錄已有更新時',
+                    message:'若儲存時提示工作紀錄已更新，你的修改仍留在畫面上。請先複製要保留的內容，再從選單重新載入原單。核對最新內容後，補回修改並儲存。',
+                }));
+        }
         if (!current && frm.rpm_mobile_cards?.[0]) {
             const mobile = frm.rpm_mobile_cards;
             const addChecks = () => mobile.children('.rpm-mobile-work-card').each((index, node) => {
@@ -367,7 +528,9 @@
         if (!ui.roles_ok() || frm.is_new() || frm.doc.owner !== frappe.session.user) return;
         if (!$(frm.page.wrapper).find('[data-rpm-continuation-form]').length
             || !frm.page.is_in_group_button_dropdown(frm.page.menu,'li > a.grey-link > span','待續工作'))
-            frm.add_custom_button('待續工作', () => ui.open(frm)).attr('data-rpm-continuation-form','1');
+            frm.add_custom_button('待續工作', () =>
+                ui.can_pick_for_log(frm) ? ui.pick_for_log(frm) : ui.open(frm)
+            ).attr('data-rpm-continuation-form','1');
     };
     let formObserver;
     ui.watch_form = frm => {

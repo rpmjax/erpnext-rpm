@@ -9,8 +9,12 @@ class Element {
     text(v){if(v===undefined)return this.value;this.value=String(v);return this;}
     appendTo(parent){parent.children.push(this);return this;}
     on(name,fn){this.handlers[name]=fn;if(name.startsWith('form-refresh'))formHandler=fn;return this;}
+    one(name,fn){this.handlers[name]=()=>{delete this.handlers[name];return fn();};return this;}
+    insertBefore(anchor){this[0]={parentNode:anchor[0].parentNode};return this;}
     attr(k,v){this.attrs[k]=v;return this;}
     prop(k,v){this.props[k]=v;return this;}
+    addClass(){return this;}
+    val(){return this.inputValue;}
     empty(){this.children=[];return this;}
     find(selector){const found=descendants(this).filter(n=>selector==='button'?n.tag.includes('<button'):n.attrs[selector.slice(1,-1)]);
         return {length:found.length,prop:(k,v)=>found.forEach(n=>n.props[k]=v)};}
@@ -21,9 +25,10 @@ const docEvents=new Element();
 const $=value=>value===document?docEvents:value instanceof Element?value:new Element(value);
 class Dialog {
     constructor(options){this.options=options;this.fields_dict={};this.values={};this.primary=new Element('button');
+        this.$wrapper=new Element();
         for(const f of options.fields){this.fields_dict[f.fieldname]={df:{...f},$wrapper:new Element()};this.values[f.fieldname]=f.default ?? '';}
         dialogs.push(this);}
-    show(){this.visible=true;} hide(){this.visible=false;this.onhide?.();}
+    show(){this.visible=true;} hide(){this.visible=false;this.onhide?.();this.$wrapper.handlers['hidden.bs.modal']?.();}
     get_primary_btn(){return this.primary;}
     set_value(k,v){this.values[k]=v;}
     set_df_property(k,p,v){this.fields_dict[k].df[p]=v;}
@@ -48,7 +53,7 @@ function form(state='Draft'){
     let dirty=false;
     return {doc:{doctype:'RPM Daily Work Log',name:'RWL-1',owner:'employee',modified:'version1',review_state:state,
         work_date:'2026-11-04',lines:[{name:'L1',work_item:'工作',result:'In Progress'}]},page:{wrapper:new Element(),menu:{0:{}},hasEntry:false,is_in_group_button_dropdown(){return this.hasEntry;}},
-        is_new:()=>false,is_dirty:()=>dirty,dirty:()=>dirty=true,reloads:0,
+        is_new:()=>false,is_dirty:()=>dirty,dirty:()=>dirty=true,reloads:0,perm:[{write:1,create:1}],
         reload_doc:async function(){this.reloads++;},add_custom_button(label,fn){this.page.hasEntry=true;const existing=this.page.wrapper.children.find(n=>n.value===label);if(existing)return existing;return new Element('<button>').text(label).on('click',fn).appendTo(this.page.wrapper);}};
 }
 const line={line_id:'L1',work_log:'RWL-1',work_date:'2026-11-04',work_item:'工作',result:'In Progress'};
@@ -101,6 +106,102 @@ const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:
     assert(!ui.add_to_log(draft,{...draftSource,line_id:'L2',work_date:'2026-11-07'}));
     assert(!ui.add_to_log(draft,{...draftSource,line_id:'L2',work_log:draft.doc.name}));
     assert.equal(calls.length,beforeDraft);assert(draft.is_dirty());
+    const pickerForm=form();
+    const otherDate={...draftSource,line_id:'L3',work_date:'2026-11-01',work_item:'庫存整理',activity_type:'盤點'};
+    const laterDate={...draftSource,line_id:'L4',work_date:'2026-11-07'};
+    const pickerRefreshes=[];
+    pickerForm.add_child=(_table,values)=>pickerForm.doc.lines.push(values);
+    pickerForm.refresh_field=field=>pickerRefreshes.push(field);
+    assert(!ui.add_to_log(pickerForm,draftSource,laterDate));
+    assert.equal(pickerForm.doc.lines.length,1);
+    frappe.show_alert=()=>{};
+    reply=async()=>response({rows:[draftSource,otherDate,laterDate,line]});
+    const picker=await ui.pick_for_log(pickerForm);
+    const getPickerNodes=()=>descendants(picker.fields_dict.content.$wrapper);
+    assert.equal(calls.at(-1).type,'GET');
+    assert.equal(Object.keys(calls.at(-1).args).length,0);
+    const all=getPickerNodes().find(n=>n.attrs['aria-label']==='全選目前搜尋結果');
+    const search=getPickerNodes().find(n=>n.attrs['aria-label']==='搜尋待續工作');
+    const table=getPickerNodes().find(n=>n.attrs['aria-label']==='待續工作候選清單');
+    assert(table.tag.startsWith('<table'));
+    assert.deepEqual(table.children[0].children[0].children.map(n=>n.value),
+        ['', '來源日期', '作業類型', '工作內容／物料']);
+    const tableRows=table.children[1];
+    assert.equal(tableRows.children.length,3);
+    assert(tableRows.children.every(row=>row.tag==='<tr>' && row.children.length===4));
+    assert.equal(tableRows.children[0].children[2].value,'');
+    assert.equal(getPickerNodes().filter(n=>n.tag.includes('<input type="checkbox"')&&n.props.disabled).length,1);
+    assert.equal(button(picker,'帶入勾選工作').props.disabled,true);
+    search.inputValue='盤點';
+    search.handlers.input({currentTarget:{value:'盤點'}});
+    assert.equal(tableRows.children.length,1);
+    assert.equal(tableRows.children[0].children[2].value,'盤點');
+    assert.equal(tableRows.children[0].children[3].value,'庫存整理／ITEM');
+    all.handlers.change({currentTarget:{checked:true}});
+    assert(getPickerNodes().some(n=>n.value==='已選取 1 筆'));
+    search.inputValue='';
+    search.handlers.input({currentTarget:{value:''}});
+    assert.equal(all.props.indeterminate,true);
+    all.handlers.change({currentTarget:{checked:true}});
+    const postsBeforePicker=mutationCalls().length;
+    assert(getPickerNodes().some(n=>n.value==='已選取 2 筆'));
+    button(picker,'帶入勾選工作').handlers.click();
+    assert.deepEqual(pickerForm.doc.lines.slice(1).map(row=>row.rpm_continuation_source),['L1','L3']);
+    assert.deepEqual(pickerRefreshes,['lines']);assert.equal(mutationCalls().length,postsBeforePicker);
+    assert.equal(picker.visible,false);
+    const managed=form();
+    reply=async r=>r.method.endsWith('get_current_continuations')
+        ? response({rows:[draftSource]}) : data({});
+    ui.attach_form(managed);
+    const dialogCount=dialogs.length;
+    const currentPicker=await managed.page.wrapper.children.find(node=>node.value==='待續工作').handlers.click();
+    assert.equal(dialogs.length,dialogCount+1);
+    assert.equal(currentPicker.options.title,'帶入待續工作');
+    assert(button(currentPicker,'管理本單待續狀態'));
+    button(currentPicker,'管理本單待續狀態').handlers.click();
+    assert.equal(currentPicker.visible,false);
+    await new Promise(setImmediate);
+    const manage=dialogs.at(-1);
+    assert.equal(manage.options.title,'本單工作列的待續狀態');
+    const importButton=button(manage,'帶入待續工作');
+    assert(importButton.tag.includes('btn-primary'));
+    importButton.handlers.click();
+    assert.equal(manage.visible,false);
+    assert.equal(dialogs.at(-1).options.title,'帶入待續工作');
+    assert.equal(dialogs.at(-1).visible,true);
+    await new Promise(setImmediate);
+    dialogs.at(-1).hide();
+    const approved=form('Approved');
+    ui.attach_form(approved);
+    const locked=await approved.page.wrapper.children.find(node=>node.value==='待續工作').handlers.click();
+    assert.equal(locked.options.title,'本單工作列的待續狀態');
+    assert(!button(locked,'帶入待續工作'));
+    locked.hide();
+    const linesWrapper=new Element();
+    linesWrapper[0]={isConnected:true,parentNode:{}};
+    const detachedGrid=new Element();
+    detachedGrid[0]={isConnected:false,parentNode:{}};
+    managed.fields_dict={lines:{$wrapper:linesWrapper,grid:{wrapper:detachedGrid}}};
+    ui.attach_grid(managed);
+    const gridActions=managed.rpm_continuation_grid;
+    assert.equal(gridActions[0].parentNode,linesWrapper[0].parentNode);
+    assert(gridActions.children.some(node=>node.value==='帶入待續工作'));
+    managed.dirty();
+    const conflictHelp=gridActions.children.find(node=>node.value==='儲存衝突說明');
+    const previousCalls=calls.length;
+    conflictHelp.handlers.click();
+    assert.equal(messages.at(-1).title,'工作紀錄已有更新時');
+    assert.match(messages.at(-1).message,/先複製.*再從選單重新載入/);
+    assert.equal(managed.is_dirty(),true);
+    assert.equal(managed.reloads,0);
+    assert.equal(calls.length,previousCalls);
+    linesWrapper[0].parentNode={};
+    ui.attach_grid(managed);
+    assert.equal(gridActions[0].parentNode,linesWrapper[0].parentNode);
+    assert.equal(gridActions.children.filter(node=>node.value==='儲存衝突說明').length,1);
+    managed.doc.review_state='Approved';
+    ui.attach_grid(managed);
+    assert(!gridActions.children.some(node=>node.value==='儲存衝突說明'));
     const blank={name:'local-1',__islocal:1,work_item:'',result:'In Progress',hours:0,quantity:0};
     const fresh=form();
     fresh.is_new=()=>true;
@@ -162,6 +263,14 @@ const data=flags=>response({work_log:'RWL-1',modified:'version1',rows:[{line_id:
     assert.equal(calls.length,before);frappe.user_roles=['RPM Work Log Pilot'];
     reply=async r=>r.method.endsWith('get_current_continuations')?response({rows:[line]}):data({can_continue:true});
     d=await ui.open();assert(button(d,'今天繼續'));assert(calls.at(-1).args.work_log_id==='RWL-1');d.hide();
+    const latest={...line,line_id:'L2',work_log:'RWL-2',work_date:'2026-11-05'};
+    reply=async r=>r.method.endsWith('get_current_continuations')
+        ? response({rows:[latest]}) : response({rows:[{line_id:'L2',can_continue:true}]});
+    d=await ui.open();
+    const recentLink=descendants(d.fields_dict.content.$wrapper).find(node=>node.value==='開啟最近紀錄');
+    assert.equal(recentLink.attrs.href,'/desk/rpm-daily-work-log/RWL-2');
+    assert.match(recentLink.tag,/target="_self"/);
+    d.hide();
     reply=async()=>response({rows:[]});d=await ui.open();assert(notice(d).includes('沒有待續'));d.hide();
     reply=async()=>{throw {status:403};};d=await ui.open();assert(notice(d).includes('權限'));d.hide();
 

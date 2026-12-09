@@ -72,11 +72,28 @@ try:
             (name,owner,employee,work_date,docstatus,review_state,title)
             VALUES (%s,%s,%s,%s,%s,%s,'secret content not for calendar')''',
             ('CAL-TEST-'+suffix,owner,employee,day,status,review))
+    descriptions = [
+        ('A-BLANK', 'A', 1, '   ', 'lines'),
+        ('A-WRONG-FIELD', 'A', 1, 'Ignore this unrelated child field', 'other'),
+        ('A-FIRST', 'A', 2, '  第一筆有效工作  ', 'lines'),
+        ('A-LATER', 'A', 3, '後續工作列', 'lines'),
+        ('FOREIGN-FIRST', 'FOREIGN', 1, 'Other employee private work', 'lines'),
+    ]
+    for name, parent, idx, item, parentfield in descriptions:
+        frappe.db.sql('''INSERT INTO `tabRPM Work Log Line`
+            (name,parent,parenttype,parentfield,idx,work_item)
+            VALUES (%s,%s,'RPM Daily Work Log',%s,%s,%s)''',
+            ('CAL-TEST-LINE-'+name, 'CAL-TEST-'+parent, parentfield, idx, item))
     frappe.set_user(user)
     result = query()
     assert [e['id'] for e in result['events']] == ['CAL-TEST-A','CAL-TEST-B','CAL-TEST-C','CAL-TEST-D']
-    assert all(set(e)=={'id','title','start','end','allDay'} for e in result['events'])
-    assert all(e['title']=='工作紀錄｜'+e['id'] for e in result['events'])
+    assert all(set(e)=={'id','title','start','end','allDay','work_items','review_state','total_hours','entries'}
+        for e in result['events'])
+    assert [e['title'] for e in result['events']] == ['第一筆有效工作'] + ['（未填工作內容）'] * 3
+    assert [e['work_items'] for e in result['events']] == [['第一筆有效工作','後續工作列'], [], [], []]
+    assert [e['review_state'] for e in result['events']] == ['Draft','Pending Review','Approved','Returned']
+    assert [e['work_item'] for e in result['events'][0]['entries']] == ['', '第一筆有效工作', '後續工作列']
+    assert result['events'][0]['entries'][0]['quantity'] == result['events'][0]['entries'][0]['hours'] == 0
     assert result['events'][-1]['end']=='2091-01-01'
     snapshot=frappe.db.sql('SELECT name,work_date,docstatus,review_state FROM `tabRPM Daily Work Log` ORDER BY name')
     assert len(query('2091-01-01','2091-02-01')['events'])==1
@@ -92,7 +109,7 @@ try:
     with patch.object(frappe.db,'sql',side_effect=RuntimeError('database unavailable')):
         denied(query, (RuntimeError,))
     assert snapshot==frappe.db.sql('SELECT name,work_date,docstatus,review_state FROM `tabRPM Daily Work Log` ORDER BY name')
-    checks.append('Self AND owner, tampering, same-day, states, bounds, leap/year, empty/error, field contract')
+    checks.append('Self AND owner, all nonblank descriptions in row order, one event per log, tampering, bounds, field contract')
 
     frappe.set_user(other)
     # Manager/Management alone cannot use Self.

@@ -28,18 +28,19 @@ def worker(pipe, root):
                     doc = api.locked_parent(args['name']); doc.title = 'Concurrent edit'; doc.save()
                 elif command == 'late_conflict':
                     from frappe.model.document import Document
-                    original = Document.insert
-                    def inserted(doc, *a, **kw):
+                    original = Document.save
+                    def saved(doc, *a, **kw):
                         result = original(doc, *a, **kw)
-                        if doc.doctype == c.PARENT:
-                            # Real destination parent/child DML is now present.
+                        if doc.doctype == c.PARENT and doc.name == args['destination']:
+                            # The existing destination and its new child have been written.
                             c.current_parent(args['blocked'])
                         return result
-                    Document.insert = inserted
+                    Document.save = saved
                     try:
-                        api.continue_today(args['line_id'], {'hours':0.5, 'result':'Blocked'}, create_new=True)
+                        api.continue_today(args['line_id'], {'hours':0.5, 'result':'Blocked'},
+                            destination=args['destination'], expected_modified=args['expected_modified'])
                     finally:
-                        Document.insert = original
+                        Document.save = original
                 elif command == 'commit': frappe.db.commit()
                 elif command == 'rollback': frappe.db.rollback()
                 else: raise AssertionError(command)
@@ -56,17 +57,17 @@ def run(root):
     from test_continuation_api import connect
     connect(root)
     import frappe
-    from frappe.utils import nowdate
+    from frappe.utils import add_days, nowdate
     from rpm_worklog import continuation_api as api, continuation as c
     from test_continuation_invariants import (identity_fixture, restore_identity,
-        fingerprint, new_parent, OWNER)
+        fingerprint, legacy_parent, OWNER)
     initial = fingerprint()
     identity = identity_fixture(); frappe.db.commit()
     names, workers = [], []
 
-    def fixture(tracked=False):
+    def fixture(tracked=False, day=None):
         frappe.set_user(OWNER)
-        doc = new_parent(nowdate()); names.append(doc.name)
+        doc = legacy_parent(day or nowdate()); names.append(doc.name)
         if tracked: api.track_continuation(doc.lines[0].name)
         frappe.db.commit()
         return doc
@@ -87,7 +88,7 @@ def run(root):
             process = context.Process(target=worker, args=(child, root)); process.start()
             workers.append((parent, process)); assert parent.poll(20)
             ready = parent.recv(); assert ready[0] == 'ready'; print('CONNECTION', ready[1])
-        source = fixture(True)
+        source = fixture(True, add_days(nowdate(), -1))
         args = dict(line_id=source.lines[0].name, facts={'hours':0.5, 'result':'Blocked'}, create_new=True)
         winner = call(0, 'continue', **args)[1]; names.append(winner['work_log'])
         loser = call(1, 'continue', fail=True, **args)
@@ -117,12 +118,14 @@ def run(root):
         blocked = fixture()
         frappe.db.rollback(); before = fingerprint()
         call(0, 'lock', name=blocked.name)
-        failure = call(1, 'late_conflict', fail=True, line_id=source.lines[0].name, blocked=blocked.name)
+        destination.reload()
+        failure = call(1, 'late_conflict', fail=True, line_id=source.lines[0].name, blocked=blocked.name,
+                       destination=destination.name, expected_modified=str(destination.modified))
         assert failure[1] == 'ContinuationConflict'
         call(0, 'rollback'); frappe.db.rollback()
         assert fingerprint() == before
         assert not frappe.db.exists(c.LINE, {'continued_from': source.lines[0].name})
-        print('PASS API actual insert DML then NOWAIT conflict: complete rollback', before)
+        print('PASS API actual destination DML then NOWAIT conflict: complete rollback', before)
     finally:
         for pipe, process in workers:
             if process.is_alive(): pipe.send(('exit', {})); process.join(5)

@@ -52,14 +52,14 @@ def run():
     indexes = frappe.db.sql('SHOW INDEX FROM `tabRPM Work Log Line`', as_dict=True)
     assert any(r.Column_name == 'continued_from' and r.Non_unique == 0 for r in indexes)
     assert not frappe.db.sql("SELECT name FROM `tabRPM Work Log Line` WHERE continued_from=''")
-    from test_continuation_invariants import (new_parent, tracked, append_successor,
+    from test_continuation_invariants import (legacy_parent, tracked, append_successor,
         OWNER, identity_fixture, restore_identity)
     names = []
     identity = identity_fixture()
     frappe.db.commit()
     try:
         frappe.set_user(OWNER)
-        a, b = new_parent(), new_parent()
+        a, b = legacy_parent(), legacy_parent()
         names.extend([a.name, b.name])
         tracked(a); append_successor(b, a.lines[0].name)
         frappe.db.commit()

@@ -30,15 +30,39 @@ def events(start=None, end=None, **extra):
         frappe.throw('月曆日期區間須為 1 至 62 天', frappe.ValidationError)
     params.update(start=start, end=end, limit=MAX_EVENTS + 1)
     where.extend(['p.work_date >= %(start)s', 'p.work_date < %(end)s'])
-    rows = frappe.db.sql('''SELECT p.name, p.work_date
-        FROM `tabRPM Daily Work Log` p WHERE ''' + ' AND '.join(where) +
-        ' ORDER BY p.work_date,p.name LIMIT %(limit)s', params, as_dict=True)
-    if len(rows) > MAX_EVENTS:
+    rows = frappe.db.sql('''SELECT p.name, p.work_date, p.review_state, p.total_hours,
+        l.name AS line_id, l.work_item, l.activity_type, l.item_code, l.item_name_snapshot,
+        l.quantity, l.result, l.hours
+        FROM (
+            SELECT p.name, p.work_date, p.review_state, p.total_hours FROM `tabRPM Daily Work Log` p WHERE ''' +
+        ' AND '.join(where) + '''
+            ORDER BY p.work_date, p.name LIMIT %(limit)s
+        ) p
+        LEFT JOIN `tabRPM Work Log Line` l ON l.parent = p.name
+            AND l.parenttype = 'RPM Daily Work Log' AND l.parentfield = 'lines'
+        ORDER BY p.work_date, p.name, l.idx, l.name''', params, as_dict=True)
+    by_log = {}
+    for row in rows:
+        if row.name not in by_log:
+            day = date.fromisoformat(str(row.work_date))
+            by_log[row.name] = dict(
+                id=row.name, start=day.isoformat(), end=(day + timedelta(days=1)).isoformat(),
+                allDay=True, work_items=[], entries=[],
+                review_state=row.review_state or 'Draft', total_hours=float(row.total_hours or 0),
+            )
+        if label := (row.work_item or '').strip():
+            by_log[row.name]['work_items'].append(label)
+        if row.line_id:
+            by_log[row.name]['entries'].append(dict(
+                work_item=label, activity_type=row.activity_type, item_code=row.item_code,
+                item_name=row.item_name_snapshot, quantity=float(row.quantity or 0),
+                result=row.result, hours=float(row.hours or 0),
+            ))
+    if len(by_log) > MAX_EVENTS:
         frappe.throw('此期間紀錄過多，請縮小日期區間', frappe.ValidationError)
-    return dict(contract_version=1, start=start, end=end, events=[dict(
-        id=row.name, title=f'工作紀錄｜{row.name}', start=str(row.work_date),
-        end=str(date.fromisoformat(str(row.work_date)) + timedelta(days=1)), allDay=True,
-    ) for row in rows])
+    for event in by_log.values():
+        event['title'] = next(iter(event['work_items']), '（未填工作內容）')
+    return dict(contract_version=1, start=start, end=end, events=list(by_log.values()))
 
 
 @frappe.whitelist()

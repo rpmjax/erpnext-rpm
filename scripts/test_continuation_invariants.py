@@ -5,6 +5,7 @@ Never run against acceptance or production data.
 """
 import hashlib
 import json
+from unittest.mock import patch
 
 import frappe
 from rpm_worklog import continuation as c, review
@@ -65,6 +66,11 @@ def new_parent(day='2090-01-01'):
         employee='ARF-0', work_date=day, lines=[dict(work_item='fixture',
         hours=1, quantity=2, result='In Progress')])).insert()
 
+def legacy_parent(day='2090-01-01'):
+    # Model records accepted before the daily limit, only during fixture setup.
+    with patch.object(review, 'require_available_work_date'):
+        return new_parent(day)
+
 
 def tracked(doc):
     with c._internal_write():
@@ -86,7 +92,7 @@ def run():
     try:
         identity_fixture()
         frappe.set_user(OWNER)
-        a, b = new_parent(), new_parent()
+        a, b = legacy_parent(), legacy_parent()
         assert a.lines[0].continued_from is None
         assert b.lines[0].continued_from is None
         assert a.lines[0].continuation_state == 'Not Tracked'
@@ -145,8 +151,8 @@ def run():
         # remain those from the normal parent save (existing direct-save scope).
         inserted.delete(ignore_permissions=True); copied_line.delete(ignore_permissions=True)
         print('PASS direct insert/copy cannot create tracking metadata')
-        rejected('branch', lambda: append_successor(new_parent(), source))
-        rejected('missing predecessor', lambda: append_successor(new_parent(), 'missing-continuation-fixture'))
+        rejected('branch', lambda: append_successor(legacy_parent(), source))
+        rejected('missing predecessor', lambda: append_successor(legacy_parent(), 'missing-continuation-fixture'))
         def self_reference():
             with c._internal_write():
                 return frappe.get_doc(dict(doctype=LINE, parent=b.name, parenttype=DT,
@@ -172,19 +178,19 @@ def run():
         finally:
             frappe.db.rollback(save_point='unique_probe')
         print('PASS nullable UNIQUE: multiple NULL / duplicate non-NULL rejection')
-        stopped = tracked(new_parent())
+        stopped = tracked(legacy_parent())
         with c._internal_write():
             stopped.lines[0].continuation_state = 'Stopped'; stopped.save()
             stopped.lines[0].continuation_state = 'Tracked'; stopped.save()
         print('PASS controlled Stop/rejoin only on writable tip')
-        approved_source = tracked(new_parent())
+        approved_source = tracked(legacy_parent())
         frappe.db.set_value(DT, approved_source.name, 'review_state', 'Approved')
         approved_source.reload()
         source_snapshot = frappe.db.sql('SELECT * FROM `tabRPM Daily Work Log` WHERE name=%s',
             (approved_source.name,), as_dict=True)
         source_line_snapshot = frappe.db.sql('SELECT * FROM `tabRPM Work Log Line` WHERE name=%s',
             (approved_source.lines[0].name,), as_dict=True)
-        successor_parent = new_parent()
+        successor_parent = legacy_parent()
         append_successor(successor_parent, approved_source.lines[0].name)
         assert frappe.db.sql('SELECT * FROM `tabRPM Daily Work Log` WHERE name=%s',
             (approved_source.name,), as_dict=True) == source_snapshot
@@ -192,10 +198,10 @@ def run():
         assert frappe.db.sql('SELECT * FROM `tabRPM Work Log Line` WHERE name=%s',
             (approved_source.lines[0].name,), as_dict=True) == source_line_snapshot
         print('PASS Approved source remains unchanged')
-        new_source = tracked(new_parent())
+        new_source = tracked(legacy_parent())
         with c._internal_write():
             created = frappe.get_doc(dict(doctype=DT, title='Atomic new destination fixture',
-                employee='ARF-0', work_date='2090-01-01', lines=[dict(
+                employee='ARF-0', work_date='2090-01-04', lines=[dict(
                     work_item='New facts', hours=0.25, result='Blocked',
                     continuation_state='Tracked', continued_from=new_source.lines[0].name)])).insert()
         assert created.total_hours == 0.25 and created.lines[0].continued_from == new_source.lines[0].name
@@ -205,7 +211,7 @@ def run():
         for label, cycle in [('self-reference', False), ('cycle', True)]:
             frappe.db.savepoint('invalid_graph_fixture')
             try:
-                x, y = tracked(new_parent()), tracked(new_parent())
+                x, y = tracked(legacy_parent()), tracked(legacy_parent())
                 frappe.db.set_value(LINE, x.lines[0].name, 'continued_from', y.lines[0].name if cycle else x.lines[0].name)
                 if cycle:
                     frappe.db.set_value(LINE, y.lines[0].name, 'continued_from', x.lines[0].name)

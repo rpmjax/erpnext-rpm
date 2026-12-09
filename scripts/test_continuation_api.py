@@ -12,7 +12,7 @@ def run():
     from frappe.handler import execute_cmd
     from frappe.utils import nowdate, add_days
     from rpm_worklog import continuation_api as api, continuation as c
-    from test_continuation_invariants import identity_fixture, fingerprint, new_parent, OWNER
+    from test_continuation_invariants import identity_fixture, fingerprint, new_parent, legacy_parent, OWNER
     initial = fingerprint()
 
     def rpc(method, **args):
@@ -20,9 +20,9 @@ def run():
         frappe.form_dict = frappe._dict(args)
         return execute_cmd('rpm_worklog.continuation_api.' + method)
 
-    def start():
+    def start(same_day=False):
         identity_fixture(); frappe.set_user(OWNER)
-        return new_parent(nowdate())
+        return new_parent(nowdate() if same_day else add_days(nowdate(), -1))
 
     def expect_failure(action):
         try:
@@ -55,7 +55,7 @@ def run():
         assert not frappe.db.exists('RPM Work Log Review Event', {'work_log': doc.name})
 
     def continuation(new=False, approved=False, same=False):
-        source = start(); rpc('track_continuation', line_id=source.lines[0].name)
+        source = start(same_day=same); rpc('track_continuation', line_id=source.lines[0].name)
         if approved:
             frappe.db.set_value(c.PARENT, source.name, 'review_state', 'Approved')
         snapshot = {dt: frappe.db.sql('SELECT * FROM `tab' + dt + '` WHERE ' +
@@ -78,27 +78,27 @@ def run():
                     ('name' if dt == c.PARENT else 'parent') + '=%s', source.name, as_dict=True)
         assert not frappe.db.exists('RPM Work Log Review Event', {'work_log': source.name})
         from rpm_worklog.analysis import dataset
-        rows = dataset('Self', {'from_date': nowdate(), 'to_date': nowdate()}, complete=True)['rows']
+        rows = dataset('Self', {'from_date': str(source.work_date), 'to_date': nowdate()}, complete=True)['rows']
         ours = [r for r in rows if r['work_log'] in {source.name, saved.name}]
         assert len({r['line_id'] for r in ours}) == len(ours)
         assert sum(float(r['hours']) for r in ours) == (1.25 if new or same else 2.25)
 
     def projection():
-        source = start(); source.work_date = add_days(nowdate(), -1); source.save()
+        source = start()
         rpc('track_continuation', line_id=source.lines[0].name)
         result = rpc('continue_today', line_id=source.lines[0].name,
             facts={'hours': 0.5, 'result': 'In Progress'}, create_new=True)
-        other = new_parent(nowdate()); rpc('track_continuation', line_id=other.lines[0].name)
-        blocked = new_parent(nowdate()); blocked.lines[0].result = 'Blocked'; blocked.save()
+        other = legacy_parent(nowdate()); rpc('track_continuation', line_id=other.lines[0].name)
+        blocked = legacy_parent(nowdate()); blocked.lines[0].result = 'Blocked'; blocked.save()
         rpc('track_continuation', line_id=blocked.lines[0].name)
-        untracked = new_parent(nowdate())
-        stopped = new_parent(nowdate()); rpc('track_continuation', line_id=stopped.lines[0].name)
+        untracked = legacy_parent(nowdate())
+        stopped = legacy_parent(nowdate()); rpc('track_continuation', line_id=stopped.lines[0].name)
         rpc('stop_continuation', line_id=stopped.lines[0].name)
-        completed = new_parent(nowdate()); completed.lines[0].result = 'Completed'; completed.save()
+        completed = legacy_parent(nowdate()); completed.lines[0].result = 'Completed'; completed.save()
         rpc('track_continuation', line_id=completed.lines[0].name)
-        cancelled = new_parent(nowdate()); rpc('track_continuation', line_id=cancelled.lines[0].name)
+        cancelled = legacy_parent(nowdate()); rpc('track_continuation', line_id=cancelled.lines[0].name)
         frappe.db.set_value(c.PARENT, cancelled.name, 'docstatus', 2)
-        foreign = new_parent(nowdate()); rpc('track_continuation', line_id=foreign.lines[0].name)
+        foreign = legacy_parent(nowdate()); rpc('track_continuation', line_id=foreign.lines[0].name)
         frappe.db.set_value(c.PARENT, foreign.name, {'employee':'ARF-2', 'owner':'analysis-release-2@example.invalid'})
         rows = rpc('get_current_continuations')['rows']; ids = {r.line_id for r in rows}
         assert result['line_id'] in ids and other.lines[0].name in ids
@@ -107,7 +107,9 @@ def run():
             cancelled.lines[0].name, foreign.lines[0].name, stopped.lines[0].name, untracked.lines[0].name})
         yesterday = rpc('get_current_continuations', to_date=add_days(nowdate(), -1))['rows']
         assert source.lines[0].name not in {r.line_id for r in yesterday}
-        options = rpc('get_today_destination_options')['destinations']
+        result = rpc('get_today_destination_options')
+        assert not result['can_create']
+        options = result['destinations']
         assert other.name in {r.name for r in options}
         assert foreign.name not in {r.name for r in options}
         assert len(ids) == len(rows)
@@ -118,7 +120,7 @@ def run():
     def editable_states():
         source = start(); rpc('track_continuation', line_id=source.lines[0].name)
         for state in ('Pending Review', 'Returned'):
-            dest = new_parent(nowdate())
+            dest = legacy_parent(nowdate())
             frappe.db.set_value(c.PARENT, dest.name, 'review_state', state); dest.reload()
             result = rpc('continue_today', line_id=source.lines[0].name,
                 facts={'hours':0.25, 'result':'Blocked'}, destination=dest.name, expected_modified=dest.modified)

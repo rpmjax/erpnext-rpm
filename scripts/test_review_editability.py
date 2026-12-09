@@ -40,6 +40,19 @@ try:
         assert doc.lines[0].note == state and doc.lines[0].quantity == 2
 
     edit('Draft',1.5)
+    doc.lines[0].start_time = '00:00:00'
+    doc.lines[0].end_time = '14:00:00'
+    doc.append('lines', dict(work_item='Overlapping activity', start_time='12:00:00',
+        end_time='23:00:00', hours=1, result='In Progress'))
+    api_save(doc.as_json())
+    doc.reload()
+    assert [row.hours for row in doc.lines] == [14, 11] and doc.total_hours == 25
+    doc.lines[0].start_time = doc.lines[0].end_time = None
+    doc.lines[0].hours = 1.5
+    doc.remove(doc.lines[1])
+    api_save(doc.as_json())
+    doc.reload()
+    assert doc.total_hours == 1.5
     transition(doc.name,'submit',doc.modified)
     edit('Pending Review',2)
     assert len(history(doc.name)) == 1

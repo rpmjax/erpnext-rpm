@@ -151,9 +151,11 @@ def get_today_destination_options(**extra):
         + ' ORDER BY p.name LIMIT 1001', params, as_dict=True)
     if len(rows) > 1000:
         frappe.throw('今日紀錄過多')
+    occupied = frappe.db.sql('SELECT name FROM `tabRPM Daily Work Log` WHERE employee=%(scope_me)s '
+                             'AND work_date=%(today)s AND COALESCE(docstatus,0) != 2 LIMIT 1', params)
     return dict(date=params['today'], destinations=[r for r in rows
         if frappe.get_doc(c.PARENT, r.name).has_permission('write')],
-        can_create=bool(frappe.has_permission(c.PARENT, 'create')))
+        can_create=not occupied and bool(frappe.has_permission(c.PARENT, 'create')))
 
 
 @frappe.whitelist(methods=['GET'])

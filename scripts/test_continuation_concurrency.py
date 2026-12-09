@@ -11,7 +11,7 @@ import traceback
 
 import frappe
 from rpm_worklog import continuation as c
-from test_continuation_invariants import (new_parent, tracked, append_successor,
+from test_continuation_invariants import (legacy_parent, tracked, append_successor,
     fingerprint, OWNER, identity_fixture, restore_identity)
 
 ROOT = os.path.dirname(c.__file__)
@@ -121,7 +121,7 @@ def run():
 
     def fixture(tracking=True):
         frappe.set_user(OWNER)
-        p = new_parent()
+        p = legacy_parent()
         names.append(p.name)
         if tracking:
             tracked(p)

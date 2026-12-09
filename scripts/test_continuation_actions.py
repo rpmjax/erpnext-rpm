@@ -14,7 +14,7 @@ def run():
 
     def fixture():
         identity_fixture(); frappe.set_user(OWNER)
-        return new_parent(nowdate())
+        return new_parent(add_days(nowdate(), -1))
 
     def flags(doc):
         from frappe.handler import execute_cmd

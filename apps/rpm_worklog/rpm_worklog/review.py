@@ -1,17 +1,30 @@
 from contextvars import ContextVar
 import frappe
 from frappe import _
-from frappe.utils import get_datetime
+from frappe.utils import get_datetime, getdate
 from rpm_worklog.rules import validate_data
 
 _EVENT_WRITE = ContextVar('rpm_review_event_write', default=False)
 DT = 'RPM Daily Work Log'
 
 def lock(name):
-    rows = frappe.db.sql('SELECT name, modified, review_state, return_reason FROM `tabRPM Daily Work Log` WHERE name=%s FOR UPDATE', (name,), as_dict=True)
+    rows = frappe.db.sql('SELECT name, modified, review_state, return_reason, employee, work_date '
+                         'FROM `tabRPM Daily Work Log` WHERE name=%s FOR UPDATE', (name,), as_dict=True)
     if not rows:
         frappe.throw(_('Work log not found'))
     return rows[0]
+
+def require_available_work_date(doc, old):
+    day = getdate(doc.work_date)
+    if old and old.employee == doc.employee and getdate(old.work_date) == day:
+        return  # Historical duplicates remain editable at their original date.
+    # Serialize new entries for this employee even when no Work Log exists yet.
+    # A locking read of Work Logs then sees the latest committed rows.
+    frappe.db.get_value('Employee', doc.employee, 'name', for_update=True)
+    if frappe.db.sql('SELECT name FROM `tabRPM Daily Work Log` WHERE employee=%s AND work_date=%s '
+                     'AND COALESCE(docstatus,0) != 2 AND name != %s LIMIT 1 FOR UPDATE',
+                     (doc.employee, day, doc.name or '')):
+        frappe.throw(_('這位員工在該日已有工作紀錄，請開啟既有原單。'))
 
 def require_unapproved(parent):
     """Caller must hold the parent row lock until the write transaction ends."""
@@ -45,6 +58,7 @@ def protect_line(doc, method=None, *, check_incoming=True):
         continuation.validate_direct(doc, method)
 
 def validate(doc, method=None):
+    old = None
     if doc.is_new():
         if doc.review_state not in (None, '', 'Draft') or doc.return_reason:
             frappe.throw(_('Use the review actions to change status'))
@@ -64,6 +78,7 @@ def validate(doc, method=None):
     from rpm_worklog.continuation import validate_parent
     validate_parent(doc)
     validate_data(doc)
+    require_available_work_date(doc, old)
 
 def prevent_delete(doc, method=None):
     if not doc.is_new():
