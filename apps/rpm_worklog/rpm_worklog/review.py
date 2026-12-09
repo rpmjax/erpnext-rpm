@@ -1,3 +1,4 @@
+import json
 from contextvars import ContextVar
 import frappe
 from frappe import _
@@ -6,6 +7,39 @@ from rpm_worklog.rules import validate_data
 
 _EVENT_WRITE = ContextVar('rpm_review_event_write', default=False)
 DT = 'RPM Daily Work Log'
+
+def describe_save_conflict(request, response):
+    """Clarify only the native Desk Save error, after Frappe has rejected the write."""
+    if (request.method != 'POST' or request.path != '/api/method/frappe.desk.form.save.savedocs'
+            or response is None or response.status_code < 400 or frappe.form_dict.get('action') != 'Save'):
+        return
+    payload = response.get_json(silent=True)
+    if not isinstance(payload, dict) or payload.get('exc_type') != 'TimestampMismatchError':
+        return
+    try:
+        doc = json.loads(frappe.form_dict.get('doc', ''))
+        messages = json.loads(payload.get('_server_messages', '[]'))
+        if not isinstance(doc, dict) or doc.get('doctype') != DT or not isinstance(messages, list):
+            return
+        last = json.loads(messages[-1]) if messages else None
+    except (TypeError, ValueError):
+        return
+    if not isinstance(last, dict) or not last.get('raise_exception'):
+        return
+    last.update(
+        title='工作紀錄已有更新',
+        message=(
+            '<p class="mb-3"><strong>本次修改尚未儲存。</strong>你輸入的內容仍在畫面上。</p>'
+            '<ol class="mb-0 ps-4">'
+            '<li class="mb-2">關閉提示，<strong>先複製要保留的內容</strong>。</li>'
+            '<li class="mb-2">點工作單右上角 <strong>⋯ → Reload</strong>，載入最新版本。</li>'
+            '<li>核對最新紀錄，補回你的修改後再儲存。</li>'
+            '</ol>'
+        ),
+    )
+    messages[-1] = json.dumps(last, ensure_ascii=False)
+    payload['_server_messages'] = json.dumps(messages, ensure_ascii=False)
+    response.set_data(json.dumps(payload, ensure_ascii=False))
 
 def lock(name):
     rows = frappe.db.sql('SELECT name, modified, review_state, return_reason, employee, work_date '
