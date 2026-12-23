@@ -1,5 +1,7 @@
 # PROJECT STATUS — 五分鐘接手
 
+**目前為 Phase 4C 使用者驗收。** 請先讀[整體路線圖與施工決策](worklog-roadmap.md)和[需求清單 #001–#008](../BACKLOG.md)。以下為歷次交接，若施工順序不同，以路線圖為準。
+
 ## 2026-11-04：Continuation Phase 3 candidate（待提交授權）
 
 - 基線 `8b40426b9d6b8b547a2433fbd70966ba0e78e33b`。新增選用的個人待續清單／本單操作 Dialog／今天繼續 Dialog，及已核准的 Self-only 唯讀資格 API；既有 mutation、Phase 1 invariant、schema 不變。
